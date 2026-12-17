@@ -45,5 +45,11 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "wrangler": "^4.175.0"
+  },
+  "overrides": {
+    "iconv-lite": "^0.6.3"
+  },
+  "resolutions": {
+    "iconv-lite": "^0.6.3"
   }
 }
