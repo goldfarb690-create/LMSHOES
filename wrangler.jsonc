@@ -17,6 +17,9 @@
   },
   "observability": {
     "enabled": true
+  },
+  "alias": {
+    "iconv-lite": "./src/lib/iconv-shim.ts"
   }
   // Optional: If you use Cloudflare Hyperdrive for Postgres connection pooling,
   // create a Hyperdrive config and uncomment below:
