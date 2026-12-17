@@ -1,0 +1,6 @@
+{
+  "name": "LM SHOES",
+  "description": "LM SHOES — Footwear Retail Storefront, B2B Wholesale Portal, Stock Management & Auto Memo System.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
