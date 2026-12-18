@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   BadgeCheck,
   BarChart3,
   Bell,
@@ -20,6 +22,7 @@ import {
   FileSpreadsheet,
   FileText,
   Globe,
+  GripVertical,
   Home,
   Languages,
   LogOut,
@@ -58,7 +61,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
-import { useShopSettings } from '../context/ShopSettingsContext';
+import {
+  DEFAULT_SIDEBAR_MENU_ORDER,
+  normalizeSidebarMenuOrder,
+  useShopSettings,
+} from '../context/ShopSettingsContext';
 import { apiFetch, formatBDT } from '../lib/api';
 import { downloadMemoPdf } from '../lib/memoPdf';
 import { PasswordSecurityCard } from './PasswordSecurityCard';
@@ -75,6 +82,7 @@ import type {
   SaleQuotation,
   ShopExpense,
   ShopSettings,
+  SidebarMenuItemId,
   StaffMember,
   Supplier,
   SupplierPurchaseBatch,
@@ -795,11 +803,21 @@ export function AdminDashboard({
   const [cfgMemoFooterNote, setCfgMemoFooterNote] = useState(shopSettings.memoFooterNote);
   const [cfgSaving, setCfgSaving] = useState(false);
   const [savingPageVisibility, setSavingPageVisibility] = useState(false);
+  const [savingSidebarOrder, setSavingSidebarOrder] = useState(false);
+  const [draggedMenuId, setDraggedMenuId] = useState<SidebarMenuItemId | null>(null);
+  const [dragOverMenuId, setDragOverMenuId] = useState<SidebarMenuItemId | null>(null);
   const isAddProductPageVisible = shopSettings.pageVisibility?.addProduct !== false;
   const isWholesalePortalPageVisible =
     shopSettings.pageVisibility?.wholesalePortal !== false;
   const isWholesaleOrderPageVisible =
     shopSettings.pageVisibility?.wholesaleOrder !== false;
+  const orderedSidebarMenuIds = useMemo(
+    () => normalizeSidebarMenuOrder(shopSettings.pageVisibility?.sidebarOrder),
+    [shopSettings.pageVisibility?.sidebarOrder]
+  );
+  const [draftSidebarOrder, setDraftSidebarOrder] = useState<SidebarMenuItemId[]>(() =>
+    normalizeSidebarMenuOrder(shopSettings.pageVisibility?.sidebarOrder)
+  );
 
   useEffect(() => {
     setCfgShopName(shopSettings.shopName || '');
@@ -811,6 +829,9 @@ export function AdminDashboard({
     setCfgLogoUrl(shopSettings.logoUrl || '');
     setCfgWebsite(shopSettings.website || '');
     setCfgMemoFooterNote(shopSettings.memoFooterNote || '');
+    setDraftSidebarOrder(
+      normalizeSidebarMenuOrder(shopSettings.pageVisibility?.sidebarOrder)
+    );
   }, [shopSettings]);
 
   useEffect(() => {
@@ -3592,6 +3613,7 @@ export function AdminDashboard({
         addProduct: isAddProductPageVisible,
         wholesalePortal: isWholesalePortalPageVisible,
         wholesaleOrder: isWholesaleOrderPageVisible,
+        sidebarOrder: orderedSidebarMenuIds,
         [key]: visible,
       };
       const updated = await apiFetch<ShopSettings>('/api/admin/page-visibility', {
@@ -3620,6 +3642,73 @@ export function AdminDashboard({
     } finally {
       setSavingPageVisibility(false);
     }
+  };
+
+  const persistSidebarMenuOrder = async (
+    nextOrder: SidebarMenuItemId[],
+    toastMsg?: string
+  ) => {
+    const normalized = normalizeSidebarMenuOrder(nextOrder);
+    const previousOrder = draftSidebarOrder;
+    setDraftSidebarOrder(normalized);
+    setError(null);
+    setSavingSidebarOrder(true);
+    try {
+      const updated = await apiFetch<ShopSettings>('/api/admin/page-visibility', {
+        method: 'PUT',
+        body: JSON.stringify({
+          pageVisibility: {
+            addProduct: isAddProductPageVisible,
+            wholesalePortal: isWholesalePortalPageVisible,
+            wholesaleOrder: isWholesaleOrderPageVisible,
+            sidebarOrder: normalized,
+          },
+        }),
+      });
+      setShopSettings(updated);
+      showToastMsg(
+        toastMsg ||
+          tr(
+            'সাইডবার মেনুর নতুন অর্ডার সেভ হয়েছে।',
+            'Sidebar menu order saved.'
+          )
+      );
+    } catch (err: any) {
+      setDraftSidebarOrder(previousOrder);
+      setError(
+        err?.message ||
+          tr('মেনু অর্ডার সেভ করা যায়নি', 'Failed to save sidebar menu order')
+      );
+    } finally {
+      setSavingSidebarOrder(false);
+    }
+  };
+
+  const handleDropSidebarMenuItem = (targetId: SidebarMenuItemId) => {
+    if (!draggedMenuId || draggedMenuId === targetId || savingSidebarOrder) {
+      setDraggedMenuId(null);
+      setDragOverMenuId(null);
+      return;
+    }
+    const current = [...draftSidebarOrder];
+    const fromIdx = current.indexOf(draggedMenuId);
+    const toIdx = current.indexOf(targetId);
+    setDraggedMenuId(null);
+    setDragOverMenuId(null);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = current.splice(fromIdx, 1);
+    current.splice(toIdx, 0, moved);
+    void persistSidebarMenuOrder(current);
+  };
+
+  const handleMoveSidebarMenuStep = (index: number, delta: -1 | 1) => {
+    if (savingSidebarOrder) return;
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= draftSidebarOrder.length) return;
+    const current = [...draftSidebarOrder];
+    const [moved] = current.splice(index, 1);
+    current.splice(targetIdx, 0, moved);
+    void persistSidebarMenuOrder(current);
   };
 
   const handleDeleteStaff = async (staffId: number) => {
@@ -4476,626 +4565,669 @@ export function AdminDashboard({
           }`}
         >
           <nav className="space-y-1">
-            {canAccessSection('dashboard') && (
-              <button
-                type="button"
-                onClick={() => selectSection('dashboard')}
-                title={collapsed ? tr('ড্যাশবোর্ড', 'Dashboard') : undefined}
-                className={navBtnClass(section === 'dashboard')}
-              >
-                <Home className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('ড্যাশবোর্ড', 'Dashboard')}</span>}
-              </button>
-            )}
+            {orderedSidebarMenuIds.map((menuId) => {
+              switch (menuId) {
+                case 'dashboard':
+                  return canAccessSection('dashboard') ? (
+                    <button
+                      key="dashboard"
+                      type="button"
+                      onClick={() => selectSection('dashboard')}
+                      title={collapsed ? tr('ড্যাশবোর্ড', 'Dashboard') : undefined}
+                      className={navBtnClass(section === 'dashboard')}
+                    >
+                      <Home className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('ড্যাশবোর্ড', 'Dashboard')}</span>}
+                    </button>
+                  ) : null;
 
-            {canAccessSection('event-calendar') && (
-              <button
-                type="button"
-                onClick={() => selectSection('event-calendar')}
-                title={collapsed ? tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar') : undefined}
-                className={navBtnClass(section === 'event-calendar')}
-              >
-                <Calendar className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar')}</span>}
-              </button>
-            )}
+                case 'event-calendar':
+                  return canAccessSection('event-calendar') ? (
+                    <button
+                      key="event-calendar"
+                      type="button"
+                      onClick={() => selectSection('event-calendar')}
+                      title={collapsed ? tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar') : undefined}
+                      className={navBtnClass(section === 'event-calendar')}
+                    >
+                      <Calendar className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar')}</span>}
+                    </button>
+                  ) : null;
 
-            {canAccessSection('add-product') && isAddProductPageVisible && (
-              <button
-                type="button"
-                onClick={() => selectSection('add-product')}
-                title={collapsed ? tr('পণ্য যোগ করুন', 'Add Product') : undefined}
-                className={navBtnClass(section === 'add-product')}
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('পণ্য যোগ করুন', 'Add Product')}</span>}
-              </button>
-            )}
+                case 'add-product':
+                  return canAccessSection('add-product') && isAddProductPageVisible ? (
+                    <button
+                      key="add-product"
+                      type="button"
+                      onClick={() => selectSection('add-product')}
+                      title={collapsed ? tr('পণ্য যোগ করুন', 'Add Product') : undefined}
+                      className={navBtnClass(section === 'add-product')}
+                    >
+                      <Plus className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('পণ্য যোগ করুন', 'Add Product')}</span>}
+                    </button>
+                  ) : null;
 
-            <button
-              type="button"
-              onClick={() => selectSection('inventory')}
-              title={collapsed ? tr('ইনভেন্টরি লিস্ট', 'Inventory List') : undefined}
-              className={navBtnClass(section === 'inventory')}
-            >
-              <Boxes className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('ইনভেন্টরি লিস্ট', 'Inventory List')}</span>}
-            </button>
+                case 'inventory':
+                  return (
+                    <button
+                      key="inventory"
+                      type="button"
+                      onClick={() => selectSection('inventory')}
+                      title={collapsed ? tr('ইনভেন্টরি লিস্ট', 'Inventory List') : undefined}
+                      className={navBtnClass(section === 'inventory')}
+                    >
+                      <Boxes className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('ইনভেন্টরি লিস্ট', 'Inventory List')}</span>}
+                    </button>
+                  );
 
-            {canAccessSection('shop-page') && (
-              <button
-                type="button"
-                onClick={() => selectSection('shop-page')}
-                title={collapsed ? tr('শপ পেজ', 'Shop Page') : undefined}
-                className={navBtnClass(section === 'shop-page')}
-              >
-                <Store className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('শপ পেজ (Shop Page)', 'Shop Page')}</span>}
-              </button>
-            )}
+                case 'shop-page':
+                  return canAccessSection('shop-page') ? (
+                    <button
+                      key="shop-page"
+                      type="button"
+                      onClick={() => selectSection('shop-page')}
+                      title={collapsed ? tr('শপ পেজ', 'Shop Page') : undefined}
+                      className={navBtnClass(section === 'shop-page')}
+                    >
+                      <Store className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('শপ পেজ (Shop Page)', 'Shop Page')}</span>}
+                    </button>
+                  ) : null;
 
-            {/* সিঙ্গেল সেল collapsible */}
-            <div className="relative">
-              <button
-                type="button"
-                title={collapsed ? tr('সিঙ্গেল সেল', 'Single Sale') : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    setSidebarCollapsed(false);
-                    setOpenMenuGroup('single-sale');
-                  } else if (openMenuGroup === 'single-sale') {
-                    setOpenMenuGroup(null);
-                  } else {
-                    setOpenMenuGroup('single-sale');
-                  }
-                }}
-                className={`w-full min-h-[44px] flex items-center ${
-                  collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                  section === 'single-sale' || section === 'single-sale-list'
-                    ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <ShoppingBag className="w-4 h-4 shrink-0" />
-                  {!collapsed && <span>{tr('সিঙ্গেল সেল', 'Single Sale')}</span>}
-                </span>
-                {!collapsed && (
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                      isSingleSaleExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                )}
-              </button>
-              {!collapsed && (
-                <div
-                  aria-hidden={!isSingleSaleExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                    isSingleSaleExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <div className="pl-7 pr-1 py-1 space-y-1">
+                case 'single-sale':
+                  return (
+                    <div key="single-sale" className="relative">
                       <button
                         type="button"
-                        tabIndex={isSingleSaleExpanded ? 0 : -1}
-                        onClick={() => selectSection('single-sale')}
-                        className={navBtnClass(section === 'single-sale')}
-                      >
-                        <span className="text-xs">{tr('সিঙ্গেল সেল', 'Single Sale')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isSingleSaleExpanded ? 0 : -1}
-                        onClick={() => selectSection('single-sale-list')}
-                        className={navBtnClass(section === 'single-sale-list')}
-                      >
-                        <span className="text-xs">{tr('সিঙ্গেল সেল লিস্ট', 'Single Sale List')}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* হোলসেল collapsible */}
-            <div className="relative">
-              <button
-                type="button"
-                title={collapsed ? tr('হোলসেল', 'Wholesale') : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    setSidebarCollapsed(false);
-                    setOpenMenuGroup('customers');
-                  } else if (openMenuGroup === 'customers') {
-                    setOpenMenuGroup(null);
-                  } else {
-                    setOpenMenuGroup('customers');
-                  }
-                }}
-                className={`w-full min-h-[44px] flex items-center ${
-                  collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                  section === 'wholesale-sale' ||
-                  section === 'wholesale-sale-list' ||
-                  section === 'wholesale-order' ||
-                  section === 'wholesale-table'
-                    ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Users className="w-4 h-4 shrink-0" />
-                  {!collapsed && <span>{tr('হোলসেল', 'Wholesale')}</span>}
-                </span>
-                {!collapsed && (
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                      isCustomersExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                )}
-              </button>
-              {!collapsed && (
-                <div
-                  aria-hidden={!isCustomersExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                    isCustomersExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <div className="pl-7 pr-1 py-1 space-y-1">
-                      <button
-                        type="button"
-                        tabIndex={isCustomersExpanded ? 0 : -1}
-                        onClick={() => selectSection('wholesale-sale')}
-                        className={navBtnClass(section === 'wholesale-sale')}
-                      >
-                        <span className="text-xs">{tr('হোলসেল সেল', 'Wholesale Sale')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isCustomersExpanded ? 0 : -1}
-                        onClick={() => selectSection('wholesale-sale-list')}
-                        className={navBtnClass(section === 'wholesale-sale-list')}
-                      >
-                        <span className="text-xs">{tr('হোলসেল সেল লিস্ট', 'Wholesale Sale List')}</span>
-                      </button>
-                      {canAccessSection('wholesale-order') && isWholesaleOrderPageVisible && (
-                        <button
-                          type="button"
-                          tabIndex={isCustomersExpanded ? 0 : -1}
-                          onClick={() => selectSection('wholesale-order')}
-                          className={navBtnClass(section === 'wholesale-order')}
-                        >
-                          <span className="text-xs flex items-center justify-between w-full gap-2">
-                            <span>{tr('হোলসেল অর্ডার', 'Wholesale Order')}</span>
-                            {wholesaleOnlineOrderStats.pendingCount +
-                              wholesaleOverviewStats.pendingCount >
-                              0 && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full bg-amber-500 text-white">
-                                {wholesaleOnlineOrderStats.pendingCount +
-                                  wholesaleOverviewStats.pendingCount}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      )}
-                      {canAccessSection('wholesale-table') && (
-                        <button
-                          type="button"
-                          tabIndex={isCustomersExpanded ? 0 : -1}
-                          onClick={() => {
-                            setSelectedWholesalerKey(null);
-                            selectSection('wholesale-table');
-                          }}
-                          className={navBtnClass(section === 'wholesale-table')}
-                        >
-                          <span className="text-xs">{tr('হোলসেল টেবিল', 'Wholesale Table')}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* সেল কোটেশন (Sale Quotation) collapsible */}
-            <div className="relative">
-              <button
-                type="button"
-                title={collapsed ? tr('সেল কোটেশন', 'Sale Quotation') : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    setSidebarCollapsed(false);
-                    setOpenMenuGroup('sale-quotation');
-                  } else if (openMenuGroup === 'sale-quotation') {
-                    setOpenMenuGroup(null);
-                  } else {
-                    setOpenMenuGroup('sale-quotation');
-                  }
-                }}
-                className={`w-full min-h-[44px] flex items-center ${
-                  collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                  section === 'make-quotation' || section === 'quotation-list'
-                    ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <ClipboardList className="w-4 h-4 shrink-0" />
-                  {!collapsed && (
-                    <span>{tr('সেল কোটেশন', 'Sale Quotation')}</span>
-                  )}
-                </span>
-                {!collapsed && (
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                      isSaleQuotationExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                )}
-              </button>
-              {!collapsed && (
-                <div
-                  aria-hidden={!isSaleQuotationExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                    isSaleQuotationExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <div className="pl-7 pr-1 py-1 space-y-1">
-                      <button
-                        type="button"
-                        tabIndex={isSaleQuotationExpanded ? 0 : -1}
+                        title={collapsed ? tr('সিঙ্গেল সেল', 'Single Sale') : undefined}
                         onClick={() => {
-                          setEditingQuotation(null);
-                          selectSection('make-quotation');
+                          if (collapsed) {
+                            setSidebarCollapsed(false);
+                            setOpenMenuGroup('single-sale');
+                          } else if (openMenuGroup === 'single-sale') {
+                            setOpenMenuGroup(null);
+                          } else {
+                            setOpenMenuGroup('single-sale');
+                          }
                         }}
-                        className={navBtnClass(section === 'make-quotation')}
+                        className={`w-full min-h-[44px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                        } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                          section === 'single-sale' || section === 'single-sale-list'
+                            ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                            : 'text-zinc-700 hover:bg-zinc-100'
+                        }`}
                       >
-                        <span className="text-xs">{tr('মেক কোটেশন', 'Make Quotation')}</span>
+                        <span className="flex items-center gap-3">
+                          <ShoppingBag className="w-4 h-4 shrink-0" />
+                          {!collapsed && <span>{tr('সিঙ্গেল সেল', 'Single Sale')}</span>}
+                        </span>
+                        {!collapsed && (
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                              isSingleSaleExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        tabIndex={isSaleQuotationExpanded ? 0 : -1}
-                        onClick={() => selectSection('quotation-list')}
-                        className={navBtnClass(section === 'quotation-list')}
-                      >
-                        <span className="text-xs">{tr('কোটেশন লিস্ট', 'Quotation List')}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* সাপ্লায়ার collapsible (Admin & Store Manager only) */}
-            {canAccessSection('supplier-purchase') && (
-              <div className="relative">
-                <button
-                  type="button"
-                  title={collapsed ? tr('সাপ্লায়ার (Supplier)', 'Supplier') : undefined}
-                  onClick={() => {
-                    if (collapsed) {
-                      setSidebarCollapsed(false);
-                      setOpenMenuGroup('supplier');
-                    } else if (openMenuGroup === 'supplier') {
-                      setOpenMenuGroup(null);
-                    } else {
-                      setOpenMenuGroup('supplier');
-                    }
-                  }}
-                  className={`w-full min-h-[44px] flex items-center ${
-                    collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                  } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                    section === 'supplier-purchase' ||
-                    section === 'add-supplier' ||
-                    section === 'supplier-table' ||
-                    section === 'product-table'
-                      ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                      : 'text-zinc-700 hover:bg-zinc-100'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Truck className="w-4 h-4 shrink-0" />
-                    {!collapsed && <span>{tr('সাপ্লায়ার (Supplier)', 'Suppliers')}</span>}
-                  </span>
-                  {!collapsed && (
-                    <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                        isSupplierExpanded ? 'rotate-90' : ''
-                      }`}
-                    />
-                  )}
-                </button>
-                {!collapsed && (
-                  <div
-                    aria-hidden={!isSupplierExpanded}
-                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                      isSupplierExpanded
-                        ? 'grid-rows-[1fr] opacity-100'
-                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <div className="pl-7 pr-1 py-1 space-y-1">
-                        <button
-                          type="button"
-                          tabIndex={isSupplierExpanded ? 0 : -1}
-                          onClick={() => selectSection('supplier-purchase')}
-                          className={navBtnClass(section === 'supplier-purchase')}
+                      {!collapsed && (
+                        <div
+                          aria-hidden={!isSingleSaleExpanded}
+                          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                            isSingleSaleExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
                         >
-                          <span className="text-xs">{tr('পণ্য ক্রয় (Bulk)', 'Bulk Purchase')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          tabIndex={isSupplierExpanded ? 0 : -1}
-                          onClick={() => selectSection('add-supplier')}
-                          className={navBtnClass(section === 'add-supplier')}
-                        >
-                          <span className="text-xs">{tr('সাপ্লায়ার যোগ করুন', 'Add Supplier')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          tabIndex={isSupplierExpanded ? 0 : -1}
-                          onClick={() => {
-                            setSelectedSupplierId(null);
-                            selectSection('supplier-table');
-                          }}
-                          className={navBtnClass(section === 'supplier-table')}
-                        >
-                          <span className="text-xs">{tr('সাপ্লায়ার টেবিল', 'Supplier Table')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          tabIndex={isSupplierExpanded ? 0 : -1}
-                          onClick={() => selectSection('product-table')}
-                          className={navBtnClass(section === 'product-table')}
-                        >
-                          <span className="text-xs">{tr('প্রোডাক্ট টেবিল', 'Product Table')}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* হিসাব ও রিপোর্ট collapsible */}
-            <div className="relative">
-              <button
-                type="button"
-                title={collapsed ? tr('হিসাব ও রিপোর্ট', 'Reports & Orders') : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    setSidebarCollapsed(false);
-                    setOpenMenuGroup('reports');
-                  } else if (openMenuGroup === 'reports') {
-                    setOpenMenuGroup(null);
-                  } else {
-                    setOpenMenuGroup('reports');
-                  }
-                }}
-                className={`w-full min-h-[44px] flex items-center ${
-                  collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                  section === 'orders-manage' ||
-                  section === 'sale-entries' ||
-                  section === 'total-expenses'
-                    ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <BarChart3 className="w-4 h-4 shrink-0" />
-                  {!collapsed && <span>{tr('হিসাব ও রিপোর্ট', 'Reports & Orders')}</span>}
-                </span>
-                {!collapsed && (
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                      isReportsExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                )}
-              </button>
-              {!collapsed && (
-                <div
-                  aria-hidden={!isReportsExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                    isReportsExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <div className="pl-7 pr-1 py-1 space-y-1">
-                      {canAccessSection('orders-manage') && (
-                        <button
-                          type="button"
-                          tabIndex={isReportsExpanded ? 0 : -1}
-                          onClick={() => selectSection('orders-manage')}
-                          className={navBtnClass(section === 'orders-manage')}
-                        >
-                          <span className="text-xs">{tr('সকল অর্ডার স্ট্যাটাস', 'All Order Status')}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        tabIndex={isReportsExpanded ? 0 : -1}
-                        onClick={() => selectSection('sale-entries')}
-                        className={navBtnClass(section === 'sale-entries')}
-                      >
-                        <span className="text-xs">{tr('সকল বিক্রয় এন্ট্রি', 'All Sale Entries')}</span>
-                      </button>
-                      {canAccessSection('total-expenses') && (
-                        <button
-                          type="button"
-                          tabIndex={isReportsExpanded ? 0 : -1}
-                          onClick={() => selectSection('total-expenses')}
-                          className={navBtnClass(section === 'total-expenses')}
-                        >
-                          <span className="text-xs">{tr('মোট খরচ', 'Total Expenses')}</span>
-                        </button>
+                          <div className="overflow-hidden">
+                            <div className="pl-7 pr-1 py-1 space-y-1">
+                              <button
+                                type="button"
+                                tabIndex={isSingleSaleExpanded ? 0 : -1}
+                                onClick={() => selectSection('single-sale')}
+                                className={navBtnClass(section === 'single-sale')}
+                              >
+                                <span className="text-xs">{tr('সিঙ্গেল সেল', 'Single Sale')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isSingleSaleExpanded ? 0 : -1}
+                                onClick={() => selectSection('single-sale-list')}
+                                className={navBtnClass(section === 'single-sale-list')}
+                              >
+                                <span className="text-xs">{tr('সিঙ্গেল সেল লিস্ট', 'Single Sale List')}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
                       )}
                     </div>
-                  </div>
-                </div>
-              )}
-            </div>
+                  );
 
-            {canAccessSection('staff') && (
-              <button
-                type="button"
-                onClick={() => selectSection('staff')}
-                title={collapsed ? tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management') : undefined}
-                className={navBtnClass(section === 'staff')}
-              >
-                <UserPlus className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management')}</span>}
-              </button>
-            )}
-
-            {canAccessSection('expenses') && (
-              <button
-                type="button"
-                onClick={() => selectSection('expenses')}
-                title={collapsed ? tr('দোকান খরচ', 'Shop Expenses') : undefined}
-                className={navBtnClass(section === 'expenses')}
-              >
-                <Wallet className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('দোকান খরচ', 'Shop Expenses')}</span>}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => selectSection('invoices')}
-              title={collapsed ? tr('ইনভয়েস সমূহ', 'Invoices') : undefined}
-              className={navBtnClass(section === 'invoices')}
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('ইনভয়েস সমূহ', 'Invoices')}</span>}
-            </button>
-
-            {/* Customize Studio collapsible (Admin only) */}
-            {canAccessSection('invoice-studio') && (
-              <div className="relative">
-                <button
-                  type="button"
-                  title={collapsed ? tr('Customize Studio', 'Customize Studio') : undefined}
-                  onClick={() => {
-                    if (collapsed) {
-                      setSidebarCollapsed(false);
-                      setOpenMenuGroup('customize-studio');
-                    } else if (openMenuGroup === 'customize-studio') {
-                      setOpenMenuGroup(null);
-                    } else {
-                      setOpenMenuGroup('customize-studio');
-                    }
-                  }}
-                  className={`w-full min-h-[44px] flex items-center ${
-                    collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                  } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                    section === 'business-card-studio' || section === 'invoice-studio'
-                      ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                      : 'text-zinc-700 hover:bg-zinc-100'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Palette className="w-4 h-4 shrink-0" />
-                    {!collapsed && <span>Customize Studio</span>}
-                  </span>
-                  {!collapsed && (
-                    <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                        isCustomizeStudioExpanded ? 'rotate-90' : ''
-                      }`}
-                    />
-                  )}
-                </button>
-                {!collapsed && (
-                  <div
-                    aria-hidden={!isCustomizeStudioExpanded}
-                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                      isCustomizeStudioExpanded
-                        ? 'grid-rows-[1fr] opacity-100'
-                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <div className="pl-7 pr-1 py-1 space-y-1">
-                        <button
-                          type="button"
-                          tabIndex={isCustomizeStudioExpanded ? 0 : -1}
-                          onClick={() => selectSection('business-card-studio')}
-                          className={navBtnClass(section === 'business-card-studio')}
+                case 'wholesale':
+                  return (
+                    <div key="wholesale" className="relative">
+                      <button
+                        type="button"
+                        title={collapsed ? tr('হোলসেল', 'Wholesale') : undefined}
+                        onClick={() => {
+                          if (collapsed) {
+                            setSidebarCollapsed(false);
+                            setOpenMenuGroup('customers');
+                          } else if (openMenuGroup === 'customers') {
+                            setOpenMenuGroup(null);
+                          } else {
+                            setOpenMenuGroup('customers');
+                          }
+                        }}
+                        className={`w-full min-h-[44px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                        } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                          section === 'wholesale-sale' ||
+                          section === 'wholesale-sale-list' ||
+                          section === 'wholesale-order' ||
+                          section === 'wholesale-table'
+                            ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                            : 'text-zinc-700 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Users className="w-4 h-4 shrink-0" />
+                          {!collapsed && <span>{tr('হোলসেল', 'Wholesale')}</span>}
+                        </span>
+                        {!collapsed && (
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                              isCustomersExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
+                      </button>
+                      {!collapsed && (
+                        <div
+                          aria-hidden={!isCustomersExpanded}
+                          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                            isCustomersExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
                         >
-                          <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                          <span className="text-xs">
-                            {tr('Business Card', 'Business Card')}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          tabIndex={isCustomizeStudioExpanded ? 0 : -1}
-                          onClick={() => selectSection('invoice-studio')}
-                          className={navBtnClass(section === 'invoice-studio')}
-                        >
-                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                          <span className="text-xs">
-                            {tr('Invoice Studio', 'Invoice Studio')}
-                          </span>
-                        </button>
-                      </div>
+                          <div className="overflow-hidden">
+                            <div className="pl-7 pr-1 py-1 space-y-1">
+                              <button
+                                type="button"
+                                tabIndex={isCustomersExpanded ? 0 : -1}
+                                onClick={() => selectSection('wholesale-sale')}
+                                className={navBtnClass(section === 'wholesale-sale')}
+                              >
+                                <span className="text-xs">{tr('হোলসেল সেল', 'Wholesale Sale')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isCustomersExpanded ? 0 : -1}
+                                onClick={() => selectSection('wholesale-sale-list')}
+                                className={navBtnClass(section === 'wholesale-sale-list')}
+                              >
+                                <span className="text-xs">{tr('হোলসেল সেল লিস্ট', 'Wholesale Sale List')}</span>
+                              </button>
+                              {canAccessSection('wholesale-order') && isWholesaleOrderPageVisible && (
+                                <button
+                                  type="button"
+                                  tabIndex={isCustomersExpanded ? 0 : -1}
+                                  onClick={() => selectSection('wholesale-order')}
+                                  className={navBtnClass(section === 'wholesale-order')}
+                                >
+                                  <span className="text-xs flex items-center justify-between w-full gap-2">
+                                    <span>{tr('হোলসেল অর্ডার', 'Wholesale Order')}</span>
+                                    {wholesaleOnlineOrderStats.pendingCount +
+                                      wholesaleOverviewStats.pendingCount >
+                                      0 && (
+                                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full bg-amber-500 text-white">
+                                        {wholesaleOnlineOrderStats.pendingCount +
+                                          wholesaleOverviewStats.pendingCount}
+                                      </span>
+                                    )}
+                                  </span>
+                                </button>
+                              )}
+                              {canAccessSection('wholesale-table') && (
+                                <button
+                                  type="button"
+                                  tabIndex={isCustomersExpanded ? 0 : -1}
+                                  onClick={() => {
+                                    setSelectedWholesalerKey(null);
+                                    selectSection('wholesale-table');
+                                  }}
+                                  className={navBtnClass(section === 'wholesale-table')}
+                                >
+                                  <span className="text-xs">{tr('হোলসেল টেবিল', 'Wholesale Table')}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
+                  );
 
-            {canAccessSection('ledger') && (
-              <button
-                type="button"
-                onClick={() => selectSection('ledger')}
-                title={collapsed ? tr('লেজার বুক', 'General Ledger') : undefined}
-                className={navBtnClass(section === 'ledger')}
-              >
-                <BookOpen className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('লেজার বুক', 'General Ledger')}</span>}
-              </button>
-            )}
+                case 'sale-quotation':
+                  return (
+                    <div key="sale-quotation" className="relative">
+                      <button
+                        type="button"
+                        title={collapsed ? tr('সেল কোটেশন', 'Sale Quotation') : undefined}
+                        onClick={() => {
+                          if (collapsed) {
+                            setSidebarCollapsed(false);
+                            setOpenMenuGroup('sale-quotation');
+                          } else if (openMenuGroup === 'sale-quotation') {
+                            setOpenMenuGroup(null);
+                          } else {
+                            setOpenMenuGroup('sale-quotation');
+                          }
+                        }}
+                        className={`w-full min-h-[44px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                        } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                          section === 'make-quotation' || section === 'quotation-list'
+                            ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                            : 'text-zinc-700 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <ClipboardList className="w-4 h-4 shrink-0" />
+                          {!collapsed && (
+                            <span>{tr('সেল কোটেশন', 'Sale Quotation')}</span>
+                          )}
+                        </span>
+                        {!collapsed && (
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                              isSaleQuotationExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
+                      </button>
+                      {!collapsed && (
+                        <div
+                          aria-hidden={!isSaleQuotationExpanded}
+                          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                            isSaleQuotationExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="pl-7 pr-1 py-1 space-y-1">
+                              <button
+                                type="button"
+                                tabIndex={isSaleQuotationExpanded ? 0 : -1}
+                                onClick={() => {
+                                  setEditingQuotation(null);
+                                  selectSection('make-quotation');
+                                }}
+                                className={navBtnClass(section === 'make-quotation')}
+                              >
+                                <span className="text-xs">{tr('মেক কোটেশন', 'Make Quotation')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isSaleQuotationExpanded ? 0 : -1}
+                                onClick={() => selectSection('quotation-list')}
+                                className={navBtnClass(section === 'quotation-list')}
+                              >
+                                <span className="text-xs">{tr('কোটেশন লিস্ট', 'Quotation List')}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
 
-            <button
-              type="button"
-              onClick={() => selectSection('profile')}
-              title={collapsed ? tr('প্রোফাইল', 'Profile') : undefined}
-              className={navBtnClass(section === 'profile')}
-            >
-              <User className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('প্রোফাইল', 'Profile')}</span>}
-            </button>
+                case 'supplier':
+                  return canAccessSection('supplier-purchase') ? (
+                    <div key="supplier" className="relative">
+                      <button
+                        type="button"
+                        title={collapsed ? tr('সাপ্লায়ার (Supplier)', 'Supplier') : undefined}
+                        onClick={() => {
+                          if (collapsed) {
+                            setSidebarCollapsed(false);
+                            setOpenMenuGroup('supplier');
+                          } else if (openMenuGroup === 'supplier') {
+                            setOpenMenuGroup(null);
+                          } else {
+                            setOpenMenuGroup('supplier');
+                          }
+                        }}
+                        className={`w-full min-h-[44px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                        } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                          section === 'supplier-purchase' ||
+                          section === 'add-supplier' ||
+                          section === 'supplier-table' ||
+                          section === 'product-table'
+                            ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                            : 'text-zinc-700 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Truck className="w-4 h-4 shrink-0" />
+                          {!collapsed && <span>{tr('সাপ্লায়ার (Supplier)', 'Suppliers')}</span>}
+                        </span>
+                        {!collapsed && (
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                              isSupplierExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
+                      </button>
+                      {!collapsed && (
+                        <div
+                          aria-hidden={!isSupplierExpanded}
+                          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                            isSupplierExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="pl-7 pr-1 py-1 space-y-1">
+                              <button
+                                type="button"
+                                tabIndex={isSupplierExpanded ? 0 : -1}
+                                onClick={() => selectSection('supplier-purchase')}
+                                className={navBtnClass(section === 'supplier-purchase')}
+                              >
+                                <span className="text-xs">{tr('পণ্য ক্রয় (Bulk)', 'Bulk Purchase')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isSupplierExpanded ? 0 : -1}
+                                onClick={() => selectSection('add-supplier')}
+                                className={navBtnClass(section === 'add-supplier')}
+                              >
+                                <span className="text-xs">{tr('সাপ্লায়ার যোগ করুন', 'Add Supplier')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isSupplierExpanded ? 0 : -1}
+                                onClick={() => {
+                                  setSelectedSupplierId(null);
+                                  selectSection('supplier-table');
+                                }}
+                                className={navBtnClass(section === 'supplier-table')}
+                              >
+                                <span className="text-xs">{tr('সাপ্লায়ার টেবিল', 'Supplier Table')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isSupplierExpanded ? 0 : -1}
+                                onClick={() => selectSection('product-table')}
+                                className={navBtnClass(section === 'product-table')}
+                              >
+                                <span className="text-xs">{tr('প্রোডাক্ট টেবিল', 'Product Table')}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : null;
 
-            {canAccessSection('settings') && (
-              <button
-                type="button"
-                onClick={() => selectSection('settings')}
-                title={collapsed ? tr('সেটিংস', 'Settings') : undefined}
-                className={navBtnClass(section === 'settings')}
-              >
-                <Settings className="w-4 h-4 shrink-0" />
-                {!collapsed && <span>{tr('সেটিংস', 'Settings')}</span>}
-              </button>
-            )}
+                case 'reports':
+                  return (
+                    <div key="reports" className="relative">
+                      <button
+                        type="button"
+                        title={collapsed ? tr('হিসাব ও রিপোর্ট', 'Reports & Orders') : undefined}
+                        onClick={() => {
+                          if (collapsed) {
+                            setSidebarCollapsed(false);
+                            setOpenMenuGroup('reports');
+                          } else if (openMenuGroup === 'reports') {
+                            setOpenMenuGroup(null);
+                          } else {
+                            setOpenMenuGroup('reports');
+                          }
+                        }}
+                        className={`w-full min-h-[44px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                        } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                          section === 'orders-manage' ||
+                          section === 'sale-entries' ||
+                          section === 'total-expenses'
+                            ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                            : 'text-zinc-700 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <BarChart3 className="w-4 h-4 shrink-0" />
+                          {!collapsed && <span>{tr('হিসাব ও রিপোর্ট', 'Reports & Orders')}</span>}
+                        </span>
+                        {!collapsed && (
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                              isReportsExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
+                      </button>
+                      {!collapsed && (
+                        <div
+                          aria-hidden={!isReportsExpanded}
+                          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                            isReportsExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="pl-7 pr-1 py-1 space-y-1">
+                              {canAccessSection('orders-manage') && (
+                                <button
+                                  type="button"
+                                  tabIndex={isReportsExpanded ? 0 : -1}
+                                  onClick={() => selectSection('orders-manage')}
+                                  className={navBtnClass(section === 'orders-manage')}
+                                >
+                                  <span className="text-xs">{tr('সকল অর্ডার স্ট্যাটাস', 'All Order Status')}</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                tabIndex={isReportsExpanded ? 0 : -1}
+                                onClick={() => selectSection('sale-entries')}
+                                className={navBtnClass(section === 'sale-entries')}
+                              >
+                                <span className="text-xs">{tr('সকল বিক্রয় এন্ট্রি', 'All Sale Entries')}</span>
+                              </button>
+                              {canAccessSection('total-expenses') && (
+                                <button
+                                  type="button"
+                                  tabIndex={isReportsExpanded ? 0 : -1}
+                                  onClick={() => selectSection('total-expenses')}
+                                  className={navBtnClass(section === 'total-expenses')}
+                                >
+                                  <span className="text-xs">{tr('মোট খরচ', 'Total Expenses')}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+
+                case 'staff':
+                  return canAccessSection('staff') ? (
+                    <button
+                      key="staff"
+                      type="button"
+                      onClick={() => selectSection('staff')}
+                      title={collapsed ? tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management') : undefined}
+                      className={navBtnClass(section === 'staff')}
+                    >
+                      <UserPlus className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management')}</span>}
+                    </button>
+                  ) : null;
+
+                case 'expenses':
+                  return canAccessSection('expenses') ? (
+                    <button
+                      key="expenses"
+                      type="button"
+                      onClick={() => selectSection('expenses')}
+                      title={collapsed ? tr('দোকান খরচ', 'Shop Expenses') : undefined}
+                      className={navBtnClass(section === 'expenses')}
+                    >
+                      <Wallet className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('দোকান খরচ', 'Shop Expenses')}</span>}
+                    </button>
+                  ) : null;
+
+                case 'invoices':
+                  return (
+                    <button
+                      key="invoices"
+                      type="button"
+                      onClick={() => selectSection('invoices')}
+                      title={collapsed ? tr('ইনভয়েস সমূহ', 'Invoices') : undefined}
+                      className={navBtnClass(section === 'invoices')}
+                    >
+                      <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('ইনভয়েস সমূহ', 'Invoices')}</span>}
+                    </button>
+                  );
+
+                case 'customize-studio':
+                  return canAccessSection('invoice-studio') ? (
+                    <div key="customize-studio" className="relative">
+                      <button
+                        type="button"
+                        title={collapsed ? tr('Customize Studio', 'Customize Studio') : undefined}
+                        onClick={() => {
+                          if (collapsed) {
+                            setSidebarCollapsed(false);
+                            setOpenMenuGroup('customize-studio');
+                          } else if (openMenuGroup === 'customize-studio') {
+                            setOpenMenuGroup(null);
+                          } else {
+                            setOpenMenuGroup('customize-studio');
+                          }
+                        }}
+                        className={`w-full min-h-[44px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                        } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                          section === 'business-card-studio' || section === 'invoice-studio'
+                            ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                            : 'text-zinc-700 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Palette className="w-4 h-4 shrink-0" />
+                          {!collapsed && <span>Customize Studio</span>}
+                        </span>
+                        {!collapsed && (
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                              isCustomizeStudioExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        )}
+                      </button>
+                      {!collapsed && (
+                        <div
+                          aria-hidden={!isCustomizeStudioExpanded}
+                          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                            isCustomizeStudioExpanded
+                              ? 'grid-rows-[1fr] opacity-100'
+                              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden">
+                            <div className="pl-7 pr-1 py-1 space-y-1">
+                              <button
+                                type="button"
+                                tabIndex={isCustomizeStudioExpanded ? 0 : -1}
+                                onClick={() => selectSection('business-card-studio')}
+                                className={navBtnClass(section === 'business-card-studio')}
+                              >
+                                <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                                <span className="text-xs">
+                                  {tr('Business Card', 'Business Card')}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={isCustomizeStudioExpanded ? 0 : -1}
+                                onClick={() => selectSection('invoice-studio')}
+                                className={navBtnClass(section === 'invoice-studio')}
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span className="text-xs">
+                                  {tr('Invoice Studio', 'Invoice Studio')}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : null;
+
+                case 'ledger':
+                  return canAccessSection('ledger') ? (
+                    <button
+                      key="ledger"
+                      type="button"
+                      onClick={() => selectSection('ledger')}
+                      title={collapsed ? tr('লেজার বুক', 'General Ledger') : undefined}
+                      className={navBtnClass(section === 'ledger')}
+                    >
+                      <BookOpen className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('লেজার বুক', 'General Ledger')}</span>}
+                    </button>
+                  ) : null;
+
+                case 'profile':
+                  return (
+                    <button
+                      key="profile"
+                      type="button"
+                      onClick={() => selectSection('profile')}
+                      title={collapsed ? tr('প্রোফাইল', 'Profile') : undefined}
+                      className={navBtnClass(section === 'profile')}
+                    >
+                      <User className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('প্রোফাইল', 'Profile')}</span>}
+                    </button>
+                  );
+
+                case 'settings':
+                  return canAccessSection('settings') ? (
+                    <button
+                      key="settings"
+                      type="button"
+                      onClick={() => selectSection('settings')}
+                      title={collapsed ? tr('সেটিংস', 'Settings') : undefined}
+                      className={navBtnClass(section === 'settings')}
+                    >
+                      <Settings className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span>{tr('সেটিংস', 'Settings')}</span>}
+                    </button>
+                  ) : null;
+
+                default:
+                  return null;
+              }
+            })}
           </nav>
         </div>
 
@@ -15464,6 +15596,219 @@ export function AdminDashboard({
                       </label>
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Sidebar Menu Drag & Drop Order Section */}
+              <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-7 space-y-4">
+                <div className="border-b border-zinc-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
+                      {tr('সাইডবার মেনু অর্ডার (Drag & Drop)', 'Sidebar Menu Order (Drag & Drop)')}
+                    </h2>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      {tr(
+                        'মাউস দিয়ে টেনে (Drag & Drop) অথবা ↑ / ↓ বাটনে ক্লিক করে মেনু বাটনগুলো ওপর-নিচ করুন। পরিবর্তন সাথে সাথেই সেভ হয়ে যাবে।',
+                        'Drag and drop items or use the ↑ / ↓ buttons to reorder sidebar navigation. Changes save automatically.'
+                      )}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={savingSidebarOrder}
+                    onClick={() =>
+                      persistSidebarMenuOrder(
+                        [...DEFAULT_SIDEBAR_MENU_ORDER],
+                        tr('মেনু অর্ডার ডিফল্ট অবস্থায় ফিরিয়ে আনা হয়েছে।', 'Sidebar order reset to default.')
+                      )
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer transition-colors shrink-0 disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{tr('ডিফল্ট অর্ডার', 'Reset Default')}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {draftSidebarOrder.map((itemId, idx) => {
+                    const metaMap: Record<
+                      SidebarMenuItemId,
+                      { label: string; meta: string; icon: React.ReactNode }
+                    > = {
+                      dashboard: {
+                        label: tr('ড্যাশবোর্ড', 'Dashboard'),
+                        meta: tr('মেইন পেজ', 'Main Page'),
+                        icon: <Home className="w-4 h-4" />,
+                      },
+                      'event-calendar': {
+                        label: tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar'),
+                        meta: tr('প্ল্যান ও নোটস', 'Plans & Notes'),
+                        icon: <Calendar className="w-4 h-4" />,
+                      },
+                      'add-product': {
+                        label: tr('পণ্য যোগ করুন', 'Add Product'),
+                        meta: tr('পণ্য এন্ট্রি', 'Product Entry'),
+                        icon: <Plus className="w-4 h-4" />,
+                      },
+                      inventory: {
+                        label: tr('ইনভেন্টরি লিস্ট', 'Inventory List'),
+                        meta: tr('স্টক ও প্রাইস', 'Stock & Pricing'),
+                        icon: <Boxes className="w-4 h-4" />,
+                      },
+                      'shop-page': {
+                        label: tr('শপ পেজ (Shop Page)', 'Shop Page'),
+                        meta: tr('স্টোরফ্রন্ট প্রোডাক্ট', 'Storefront Stock'),
+                        icon: <Store className="w-4 h-4" />,
+                      },
+                      'single-sale': {
+                        label: tr('সিঙ্গেল সেল (POS ও লিস্ট)', 'Single Sale (Group)'),
+                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                        icon: <ShoppingBag className="w-4 h-4" />,
+                      },
+                      wholesale: {
+                        label: tr('হোলসেল (সেল, অর্ডার ও টেবিল)', 'Wholesale (Group)'),
+                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                        icon: <Users className="w-4 h-4" />,
+                      },
+                      'sale-quotation': {
+                        label: tr('সেল কোটেশন (কোটেশন ও লিস্ট)', 'Sale Quotation (Group)'),
+                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                        icon: <ClipboardList className="w-4 h-4" />,
+                      },
+                      supplier: {
+                        label: tr('সাপ্লায়ার (ক্রয়, টেবিল ও পণ্য)', 'Suppliers (Group)'),
+                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                        icon: <Truck className="w-4 h-4" />,
+                      },
+                      reports: {
+                        label: tr('হিসাব ও রিপোর্ট', 'Reports & Orders (Group)'),
+                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                        icon: <BarChart3 className="w-4 h-4" />,
+                      },
+                      staff: {
+                        label: tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management'),
+                        meta: tr('শুধুমাত্র অ্যাডমিন', 'Admin Only'),
+                        icon: <UserPlus className="w-4 h-4" />,
+                      },
+                      expenses: {
+                        label: tr('দোকান খরচ', 'Shop Expenses'),
+                        meta: tr('দৈনিক খরচ', 'Daily Expenses'),
+                        icon: <Wallet className="w-4 h-4" />,
+                      },
+                      invoices: {
+                        label: tr('ইনভয়েস সমূহ', 'Invoices'),
+                        meta: tr('ক্যাশ মেমো', 'Cash Memos'),
+                        icon: <FileSpreadsheet className="w-4 h-4" />,
+                      },
+                      'customize-studio': {
+                        label: 'Customize Studio',
+                        meta: tr('শুধুমাত্র অ্যাডমিন · গ্রুপ', 'Admin Only · Group'),
+                        icon: <Palette className="w-4 h-4" />,
+                      },
+                      ledger: {
+                        label: tr('লেজার বুক', 'General Ledger'),
+                        meta: tr('হিসাবের খাতা', 'Accounting'),
+                        icon: <BookOpen className="w-4 h-4" />,
+                      },
+                      profile: {
+                        label: tr('প্রোফাইল', 'Profile'),
+                        meta: tr('অ্যাকাউন্ট', 'Account'),
+                        icon: <User className="w-4 h-4" />,
+                      },
+                      settings: {
+                        label: tr('সেটিংস', 'Settings'),
+                        meta: tr('শুধুমাত্র অ্যাডমিন', 'Admin Only'),
+                        icon: <Settings className="w-4 h-4" />,
+                      },
+                    };
+                    const meta = metaMap[itemId];
+                    const isDragged = draggedMenuId === itemId;
+                    const isDragOver = dragOverMenuId === itemId && draggedMenuId !== itemId;
+
+                    return (
+                      <div
+                        key={itemId}
+                        draggable={!savingSidebarOrder}
+                        onDragStart={(e) => {
+                          setDraggedMenuId(itemId);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', itemId);
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverMenuId !== itemId) {
+                            setDragOverMenuId(itemId);
+                          }
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverMenuId === itemId) {
+                            setDragOverMenuId(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleDropSidebarMenuItem(itemId);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedMenuId(null);
+                          setDragOverMenuId(null);
+                        }}
+                        className={`flex items-center justify-between gap-3 px-3 sm:px-4 py-2.5 rounded-xl border transition-all select-none ${
+                          isDragged
+                            ? 'opacity-50 bg-[#EEF0FF]/60 border-[#4F46E5]'
+                            : isDragOver
+                              ? 'bg-[#EEF0FF] border-[#4F46E5] ring-2 ring-[#4F46E5]/20'
+                              : 'bg-zinc-50/90 hover:bg-white border-zinc-200'
+                        } cursor-grab active:cursor-grabbing`}
+                      >
+                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className="text-zinc-400 hover:text-[#4F46E5] shrink-0"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                          <span className="font-mono text-[11px] font-semibold text-zinc-400 w-5 text-center shrink-0">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="w-8 h-8 rounded-lg bg-white border border-zinc-200 text-[#4F46E5] flex items-center justify-center shrink-0">
+                            {meta.icon}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-zinc-900 truncate">
+                              {meta.label}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 truncate">{meta.meta}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0 || savingSidebarOrder}
+                            onClick={() => handleMoveSidebarMenuStep(idx, -1)}
+                            title={tr('ওপরে তুলুন', 'Move Up')}
+                            aria-label={tr('ওপরে তুলুন', 'Move Up')}
+                            className="w-8 h-8 rounded-lg border border-zinc-200 bg-white hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === draftSidebarOrder.length - 1 || savingSidebarOrder}
+                            onClick={() => handleMoveSidebarMenuStep(idx, 1)}
+                            title={tr('নিচে নামান', 'Move Down')}
+                            aria-label={tr('নিচে নামান', 'Move Down')}
+                            className="w-8 h-8 rounded-lg border border-zinc-200 bg-white hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

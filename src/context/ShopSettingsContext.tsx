@@ -10,7 +10,49 @@ import type {
   InvoiceStudioConfig,
   PageVisibilityConfig,
   ShopSettings,
+  SidebarMenuItemId,
 } from '../types';
+
+export const DEFAULT_SIDEBAR_MENU_ORDER: SidebarMenuItemId[] = [
+  'dashboard',
+  'event-calendar',
+  'add-product',
+  'inventory',
+  'shop-page',
+  'single-sale',
+  'wholesale',
+  'sale-quotation',
+  'supplier',
+  'reports',
+  'staff',
+  'expenses',
+  'invoices',
+  'customize-studio',
+  'ledger',
+  'profile',
+  'settings',
+];
+
+const VALID_SIDEBAR_MENU_SET = new Set<string>(DEFAULT_SIDEBAR_MENU_ORDER);
+
+export function normalizeSidebarMenuOrder(raw?: unknown): SidebarMenuItemId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SIDEBAR_MENU_ORDER];
+  const seen = new Set<string>();
+  const ordered: SidebarMenuItemId[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_SIDEBAR_MENU_SET.has(item) && !seen.has(item)) {
+      seen.add(item);
+      ordered.push(item as SidebarMenuItemId);
+    }
+  }
+  for (const def of DEFAULT_SIDEBAR_MENU_ORDER) {
+    if (!seen.has(def)) {
+      seen.add(def);
+      ordered.push(def);
+    }
+  }
+  return ordered;
+}
 
 export const DEFAULT_CLIENT_INVOICE_CONFIG: InvoiceStudioConfig = {
   templateId: 'classic-executive',
@@ -42,6 +84,7 @@ export const DEFAULT_CLIENT_PAGE_VISIBILITY: PageVisibilityConfig = {
   addProduct: true,
   wholesalePortal: true,
   wholesaleOrder: true,
+  sidebarOrder: [...DEFAULT_SIDEBAR_MENU_ORDER],
 };
 
 export const DEFAULT_CLIENT_SHOP_SETTINGS: ShopSettings = {
@@ -77,6 +120,7 @@ function normalizeSettings(raw?: Partial<ShopSettings> | null): ShopSettings {
     pageVisibility: {
       ...DEFAULT_CLIENT_PAGE_VISIBILITY,
       ...(raw?.pageVisibility || {}),
+      sidebarOrder: normalizeSidebarMenuOrder(raw?.pageVisibility?.sidebarOrder),
     },
   };
 }

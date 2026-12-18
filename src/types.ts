@@ -435,10 +435,30 @@ export interface BusinessCardStudioConfig {
   showAddress: boolean;
 }
 
+export type SidebarMenuItemId =
+  | 'dashboard'
+  | 'event-calendar'
+  | 'add-product'
+  | 'inventory'
+  | 'shop-page'
+  | 'single-sale'
+  | 'wholesale'
+  | 'sale-quotation'
+  | 'supplier'
+  | 'reports'
+  | 'staff'
+  | 'expenses'
+  | 'invoices'
+  | 'customize-studio'
+  | 'ledger'
+  | 'profile'
+  | 'settings';
+
 export interface PageVisibilityConfig {
   addProduct: boolean;
   wholesalePortal: boolean;
   wholesaleOrder: boolean;
+  sidebarOrder?: SidebarMenuItemId[];
 }
 
 export interface ShopSettings {

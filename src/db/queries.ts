@@ -129,10 +129,52 @@ export function sanitizeBusinessCardConfig(raw: unknown) {
   };
 }
 
+export const DEFAULT_SIDEBAR_ORDER = [
+  'dashboard',
+  'event-calendar',
+  'add-product',
+  'inventory',
+  'shop-page',
+  'single-sale',
+  'wholesale',
+  'sale-quotation',
+  'supplier',
+  'reports',
+  'staff',
+  'expenses',
+  'invoices',
+  'customize-studio',
+  'ledger',
+  'profile',
+  'settings',
+];
+
+const VALID_SIDEBAR_ITEM_SET = new Set(DEFAULT_SIDEBAR_ORDER);
+
+export function sanitizeSidebarOrder(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SIDEBAR_ORDER];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_SIDEBAR_ITEM_SET.has(item) && !seen.has(item)) {
+      seen.add(item);
+      cleaned.push(item);
+    }
+  }
+  for (const defItem of DEFAULT_SIDEBAR_ORDER) {
+    if (!seen.has(defItem)) {
+      seen.add(defItem);
+      cleaned.push(defItem);
+    }
+  }
+  return cleaned;
+}
+
 export const DEFAULT_PAGE_VISIBILITY = {
   addProduct: true,
   wholesalePortal: true,
   wholesaleOrder: true,
+  sidebarOrder: [...DEFAULT_SIDEBAR_ORDER],
 };
 
 export function sanitizePageVisibility(raw: unknown) {
@@ -143,6 +185,7 @@ export function sanitizePageVisibility(raw: unknown) {
       typeof input.wholesalePortal === 'boolean' ? input.wholesalePortal : true,
     wholesaleOrder:
       typeof input.wholesaleOrder === 'boolean' ? input.wholesaleOrder : true,
+    sidebarOrder: sanitizeSidebarOrder(input.sidebarOrder),
   };
 }
 
@@ -4583,6 +4626,9 @@ export async function updatePageVisibilityAdmin(params: {
         : {}),
       ...(typeof incoming.wholesaleOrder === 'boolean'
         ? { wholesaleOrder: incoming.wholesaleOrder }
+        : {}),
+      ...(Array.isArray(incoming.sidebarOrder)
+        ? { sidebarOrder: sanitizeSidebarOrder(incoming.sidebarOrder) }
         : {}),
     });
 
