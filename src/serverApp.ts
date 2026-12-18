@@ -8,6 +8,7 @@ import {
   collectOrderDueTransaction,
   collectWholesalerBulkDueTransaction,
   convertQuotationToSaleTransaction,
+  createAdminEventAdmin,
   createManualLedgerEntryAdmin,
   createOrderTransaction,
   createProductWithVariants,
@@ -17,6 +18,7 @@ import {
   createSupplierAdmin,
   createSupplierBulkPurchaseAdmin,
   createWholesalerPartnerAdmin,
+  deleteAdminEventAdmin,
   deleteInventoryVariantAdmin,
   deleteSaleQuotationTransaction,
   deleteStaffMemberAdmin,
@@ -26,6 +28,9 @@ import {
   getMemoByOrderId,
   getShopSettings,
   getUserWithPasswordByUid,
+  grantDashboardRoleByEmail,
+  type AssignableDashboardRole,
+  listAdminEventsAdmin,
   listAllOrdersAdmin,
   listCatalogProducts,
   listInventoryAdmin,
@@ -44,6 +49,7 @@ import {
   sanitizePublicUser,
   setUserPasswordAndProfile,
   splitShopStockSizesAdmin,
+  updateAdminEventAdmin,
   updateAdminOrderTransaction,
   updateOrderStatusTransaction,
   updateSaleQuotationTransaction,
@@ -53,12 +59,20 @@ import {
   updatePageVisibilityAdmin,
   updateShopSettingsAdmin,
   updateStaffMemberStatusAdmin,
+  updateUserAdminRoleAdmin,
   updateUserPasswordHash,
   updateUserProfile,
   updateWholesalerStatusAdmin,
 } from './db/queries.ts';
 import { hashPassword, signSessionToken, verifyPassword } from './lib/authSession.ts';
-import { type AuthRequest, requireAdmin, requireAuth } from './middleware/auth.ts';
+import {
+  type AuthRequest,
+  isDashboardRole,
+  requireAdmin,
+  requireAuth,
+  requireDashboardAccess,
+  requireManagerOrAdmin,
+} from './middleware/auth.ts';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -84,10 +98,68 @@ function checkAuthRateLimit(ip: string): boolean {
   return true;
 }
 
+const MAX_REQUEST_URL_LENGTH = 2048;
+const SUSPICIOUS_URL_PATTERNS: RegExp[] = [
+  /[\x00-\x1F\x7F]/,
+  /(^|[\\/])\.\.([\\/]|$)/,
+  /<\/?\s*script/i,
+  /\b(?:javascript|vbscript)\s*:/i,
+  /data\s*:\s*text\/html/i,
+  /\bon(?:error|load|click|focus|mouseover|mouseenter|submit)\s*=/i,
+  /\bunion\s+(?:all\s+)?select\b/i,
+  /;\s*(?:drop|truncate|alter|delete)\s+(?:table|database)\b/i,
+  /\b(?:sleep|benchmark)\s*\(\s*\d+/i,
+];
+
+function isUnsafeIncomingUrl(rawUrl: string): { unsafe: boolean; tooLong: boolean } {
+  if (!rawUrl) return { unsafe: false, tooLong: false };
+  if (rawUrl.length > MAX_REQUEST_URL_LENGTH) {
+    return { unsafe: true, tooLong: true };
+  }
+
+  let candidate = rawUrl;
+  for (let i = 0; i < 2; i += 1) {
+    if (SUSPICIOUS_URL_PATTERNS.some((pattern) => pattern.test(candidate))) {
+      return { unsafe: true, tooLong: false };
+    }
+    try {
+      const decoded = decodeURIComponent(candidate.replace(/\+/g, ' '));
+      if (decoded === candidate) break;
+      candidate = decoded;
+    } catch {
+      return { unsafe: true, tooLong: false };
+    }
+  }
+
+  if (SUSPICIOUS_URL_PATTERNS.some((pattern) => pattern.test(candidate))) {
+    return { unsafe: true, tooLong: false };
+  }
+
+  return { unsafe: false, tooLong: false };
+}
+
 export function createApiApp(options?: {
   beforeRoutes?: (app: express.Express) => void;
 }) {
   const app = express();
+  app.disable('x-powered-by');
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+
+    const check = isUnsafeIncomingUrl(req.originalUrl || req.url || '');
+    if (check.tooLong) {
+      return res.status(414).json({ error: 'Request URL is too long.' });
+    }
+    if (check.unsafe) {
+      return res.status(400).json({ error: 'Blocked invalid or unsafe URL.' });
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '5mb' }));
   options?.beforeRoutes?.(app);
 
@@ -320,9 +392,9 @@ export function createApiApp(options?: {
 
   app.post('/api/auth/wholesaler-apply', requireAuth, async (req: AuthRequest, res) => {
     try {
-      if (req.dbUser!.role === 'ADMIN' || req.dbUser!.role === 'STAFF') {
+      if (isDashboardRole(req.dbUser!.role)) {
         return res.status(403).json({
-          error: 'Admin or staff accounts cannot apply for a wholesale partner account.',
+          error: 'Dashboard staff/admin accounts cannot apply for a wholesale partner account.',
         });
       }
       const { companyName, tradeLicense, phone, address } = req.body || {};
@@ -474,7 +546,7 @@ export function createApiApp(options?: {
       if (!order) {
         return res.status(404).json({ error: 'Order not found' });
       }
-      if (order.userId !== req.dbUser!.id && req.dbUser!.role !== 'ADMIN') {
+      if (order.userId !== req.dbUser!.id && !isDashboardRole(req.dbUser!.role)) {
         return res.status(403).json({ error: 'Forbidden' });
       }
       if (!memo) {
@@ -489,7 +561,7 @@ export function createApiApp(options?: {
   });
 
   // Admin Overview, Expenses & Ledger APIs
-  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/overview', requireAuth, requireManagerOrAdmin, async (_req, res) => {
     try {
       const stats = await getAdminOverviewStats();
       res.json(stats);
@@ -498,7 +570,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.get('/api/admin/expenses', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/expenses', requireAuth, requireManagerOrAdmin, async (_req, res) => {
     try {
       const list = await listShopExpensesAdmin();
       res.json(list);
@@ -507,7 +579,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/expenses', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/expenses', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { category, amount, note } = req.body || {};
       if (!category || !amount || Number(amount) <= 0) {
@@ -525,7 +597,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.get('/api/admin/ledger', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/ledger', requireAuth, requireManagerOrAdmin, async (_req, res) => {
     try {
       const data = await listLedgerEntriesAdmin();
       res.json(data);
@@ -534,7 +606,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/ledger', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/ledger', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { type, amount, description, invoiceNo } = req.body || {};
       if ((type !== 'CREDIT' && type !== 'DEBIT') || !amount || Number(amount) <= 0 || !description) {
@@ -554,16 +626,22 @@ export function createApiApp(options?: {
   });
 
   // Admin Inventory & Catalog APIs
-  app.get('/api/admin/inventory', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/inventory', requireAuth, requireDashboardAccess, async (req: AuthRequest, res) => {
     try {
       const data = await listInventoryAdmin();
+      if (req.dbUser!.role === 'SALESMAN') {
+        return res.json({
+          rows: data.rows.map((r: any) => ({ ...r, costPrice: 0 })),
+          movements: [],
+        });
+      }
       res.json(data);
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Failed to fetch inventory' });
     }
   });
 
-  app.post('/api/admin/inventory/adjust', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/inventory/adjust', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { variantId, delta, type, note } = req.body || {};
       if (!variantId || typeof delta !== 'number' || delta === 0) {
@@ -605,7 +683,7 @@ export function createApiApp(options?: {
     }
   );
 
-  app.put('/api/admin/shop-allocations', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.put('/api/admin/shop-allocations', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { updates, productId, shopSizes } = req.body || {};
       if (productId !== undefined && Array.isArray(shopSizes)) {
@@ -635,7 +713,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/shop-stock/split-sizes', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/shop-stock/split-sizes', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const {
         productId,
@@ -685,7 +763,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/products', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/products', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const {
         title,
@@ -735,16 +813,28 @@ export function createApiApp(options?: {
   });
 
   // Admin Orders, Single Sale POS, Due Collection & Wholesalers
-  app.get('/api/admin/orders', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/orders', requireAuth, requireDashboardAccess, async (req: AuthRequest, res) => {
     try {
       const data = await listAllOrdersAdmin();
+      if (req.dbUser!.role === 'SALESMAN') {
+        const sanitized = data.map((o: any) => ({
+          ...o,
+          items: Array.isArray(o.items)
+            ? o.items.map((it: any) => ({ ...it, unitCost: 0 }))
+            : [],
+          returns: Array.isArray(o.returns)
+            ? o.returns.map((r: any) => ({ ...r, unitCost: 0 }))
+            : [],
+        }));
+        return res.json(sanitized);
+      }
       res.json(data);
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Failed to fetch orders' });
     }
   });
 
-  app.post('/api/admin/orders/single-sale', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/orders/single-sale', requireAuth, requireDashboardAccess, async (req: AuthRequest, res) => {
     try {
       const {
         customerName,
@@ -810,7 +900,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/orders/wholesale', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/orders/wholesale', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const {
         wholesalerUserId,
@@ -861,7 +951,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/orders/wholesale-sale', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/orders/wholesale-sale', requireAuth, requireDashboardAccess, async (req: AuthRequest, res) => {
     try {
       const {
         wholesalerUserId,
@@ -962,7 +1052,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/orders/:id/collect-due', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/orders/:id/collect-due', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const orderId = Number(req.params.id);
       const { amount, method } = req.body || {};
@@ -981,7 +1071,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/wholesalers/collect-due', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/wholesalers/collect-due', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { userId, customerName, customerPhone, amount, method, note } = req.body || {};
       const parsedAmount = Math.round(Number(amount || 0));
@@ -1003,7 +1093,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.put('/api/admin/orders/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.put('/api/admin/orders/:id', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const orderId = Number(req.params.id);
       if (!Number.isInteger(orderId) || orderId <= 0) {
@@ -1092,7 +1182,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.patch('/api/admin/orders/:id/status', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.patch('/api/admin/orders/:id/status', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const orderId = Number(req.params.id);
       if (!Number.isInteger(orderId) || orderId <= 0) {
@@ -1122,7 +1212,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/orders/:id/return', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/orders/:id/return', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const orderId = Number(req.params.id);
       if (!Number.isInteger(orderId) || orderId <= 0) {
@@ -1174,7 +1264,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/users', requireAuth, requireDashboardAccess, async (_req, res) => {
     try {
       const list = await listWholesalersAndUsersAdmin();
       res.json(list);
@@ -1183,7 +1273,48 @@ export function createApiApp(options?: {
     }
   });
 
-  app.patch('/api/admin/wholesalers/:id/status', requireAuth, requireAdmin, async (req, res) => {
+  app.post('/api/admin/users/grant-admin', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const { email, name, role } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!EMAIL_PATTERN.test(cleanEmail)) {
+        return res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা দিন (Valid email required).' });
+      }
+      const targetRole: AssignableDashboardRole =
+        role === 'STORE_MANAGER' || role === 'SALESMAN' ? role : 'ADMIN';
+      const cleanName = typeof name === 'string' ? name.trim().slice(0, 120) : '';
+      const result = await grantDashboardRoleByEmail(cleanEmail, targetRole, cleanName);
+      res.json(result);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to grant dashboard access' });
+    }
+  });
+
+  app.patch('/api/admin/users/:id/role', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const userId = Number(req.params.id);
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: 'Invalid user ID.' });
+      }
+      const { role } = req.body || {};
+      if (
+        role !== 'ADMIN' &&
+        role !== 'STORE_MANAGER' &&
+        role !== 'SALESMAN' &&
+        role !== 'CUSTOMER'
+      ) {
+        return res
+          .status(400)
+          .json({ error: 'Role must be ADMIN, STORE_MANAGER, SALESMAN, or CUSTOMER.' });
+      }
+      const result = await updateUserAdminRoleAdmin(userId, role, req.dbUser!.id);
+      res.json(result);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to update user role' });
+    }
+  });
+
+  app.patch('/api/admin/wholesalers/:id/status', requireAuth, requireManagerOrAdmin, async (req, res) => {
     try {
       const userId = Number(req.params.id);
       const { status, discountPercent } = req.body || {};
@@ -1201,7 +1332,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/wholesalers', requireAuth, requireAdmin, async (req, res) => {
+  app.post('/api/admin/wholesalers', requireAuth, requireManagerOrAdmin, async (req, res) => {
     try {
       const { name, email, phone, companyName, tradeLicense, address, discountPercent } =
         req.body || {};
@@ -1291,7 +1422,7 @@ export function createApiApp(options?: {
   });
 
   // Admin Suppliers APIs
-  app.get('/api/admin/suppliers', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/suppliers', requireAuth, requireManagerOrAdmin, async (_req, res) => {
     try {
       const list = await listSuppliersAdmin();
       res.json(list);
@@ -1300,7 +1431,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/suppliers', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/suppliers', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { name, phone, companyName, address, note } = req.body || {};
       if (!name || !String(name).trim()) {
@@ -1333,7 +1464,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.get('/api/admin/suppliers/summary', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/suppliers/summary', requireAuth, requireManagerOrAdmin, async (_req, res) => {
     try {
       const summary = await listSupplierSummariesAdmin();
       res.json(summary);
@@ -1342,7 +1473,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/suppliers/:id/pay', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/suppliers/:id/pay', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const supplierId = Number(req.params.id);
       if (!Number.isInteger(supplierId) || supplierId <= 0) {
@@ -1366,7 +1497,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/suppliers/:id/purchases/return', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/suppliers/:id/purchases/return', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const supplierId = Number(req.params.id);
       if (!Number.isInteger(supplierId) || supplierId <= 0) {
@@ -1391,7 +1522,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/supplier-purchases/bulk', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/supplier-purchases/bulk', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
     try {
       const { supplierId, supplierName, paidAmount, paymentMethod, note, items } =
         req.body || {};
@@ -1522,7 +1653,7 @@ export function createApiApp(options?: {
   );
 
   // Admin Sale Quotations APIs
-  app.get('/api/admin/quotations', requireAuth, requireAdmin, async (_req, res) => {
+  app.get('/api/admin/quotations', requireAuth, requireDashboardAccess, async (_req, res) => {
     try {
       const list = await listSaleQuotationsAdmin();
       res.json(list);
@@ -1531,7 +1662,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.post('/api/admin/quotations', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.post('/api/admin/quotations', requireAuth, requireDashboardAccess, async (req: AuthRequest, res) => {
     try {
       const {
         saleType,
@@ -1592,7 +1723,7 @@ export function createApiApp(options?: {
     }
   });
 
-  app.put('/api/admin/quotations/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  app.put('/api/admin/quotations/:id', requireAuth, requireDashboardAccess, async (req: AuthRequest, res) => {
     try {
       const quotationId = Number(req.params.id);
       if (!Number.isInteger(quotationId) || quotationId <= 0) {
@@ -1674,7 +1805,7 @@ export function createApiApp(options?: {
   app.post(
     '/api/admin/quotations/:id/convert-to-sale',
     requireAuth,
-    requireAdmin,
+    requireDashboardAccess,
     async (req: AuthRequest, res) => {
       try {
         const quotationId = Number(req.params.id);
@@ -1705,6 +1836,74 @@ export function createApiApp(options?: {
       }
     }
   );
+
+  // Admin Event Management Calendar APIs (Admin & Store Manager; delete Admin-only)
+  app.get('/api/admin/events', requireAuth, requireManagerOrAdmin, async (_req, res) => {
+    try {
+      const rows = await listAdminEventsAdmin();
+      res.json(rows);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to load events' });
+    }
+  });
+
+  app.post('/api/admin/events', requireAuth, requireManagerOrAdmin, async (req: AuthRequest, res) => {
+    try {
+      const { title, note, eventDate, eventTime, category, priority } = req.body || {};
+      const created = await createAdminEventAdmin({
+        title: typeof title === 'string' ? title : '',
+        note: typeof note === 'string' ? note : '',
+        eventDate: typeof eventDate === 'string' ? eventDate : '',
+        eventTime: typeof eventTime === 'string' ? eventTime : '',
+        category: typeof category === 'string' ? category : 'PLAN',
+        priority: typeof priority === 'string' ? priority : 'NORMAL',
+        createdByUid: req.dbUser!.uid,
+        createdByName: req.dbUser!.name || req.dbUser!.email,
+      });
+      res.status(201).json(created);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to create event' });
+    }
+  });
+
+  app.patch('/api/admin/events/:id', requireAuth, requireManagerOrAdmin, async (req, res) => {
+    try {
+      const eventId = Number(req.params.id);
+      if (!Number.isInteger(eventId) || eventId <= 0) {
+        return res.status(400).json({ error: 'Invalid event ID.' });
+      }
+      const { title, note, eventDate, eventTime, category, priority, status } = req.body || {};
+      const updated = await updateAdminEventAdmin(eventId, {
+        title: typeof title === 'string' ? title : undefined,
+        note: typeof note === 'string' ? note : undefined,
+        eventDate: typeof eventDate === 'string' ? eventDate : undefined,
+        eventTime: typeof eventTime === 'string' ? eventTime : undefined,
+        category: typeof category === 'string' ? category : undefined,
+        priority: typeof priority === 'string' ? priority : undefined,
+        status: typeof status === 'string' ? status : undefined,
+      });
+      res.json(updated);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to update event' });
+    }
+  });
+
+  app.delete('/api/admin/events/:id', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const eventId = Number(req.params.id);
+      if (!Number.isInteger(eventId) || eventId <= 0) {
+        return res.status(400).json({ error: 'Invalid event ID.' });
+      }
+      const deleted = await deleteAdminEventAdmin(eventId);
+      res.json(deleted);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || 'Failed to delete event' });
+    }
+  });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
 
   return app;
 }

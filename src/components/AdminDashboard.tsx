@@ -64,6 +64,7 @@ import { downloadMemoPdf } from '../lib/memoPdf';
 import { PasswordSecurityCard } from './PasswordSecurityCard';
 import { RichTextEditor } from './RichTextEditor';
 import type {
+  AdminEvent,
   AdminOverviewStats,
   DbUser,
   InventoryRow,
@@ -75,12 +76,12 @@ import type {
   ShopExpense,
   ShopSettings,
   StaffMember,
-  StockMovement,
   Supplier,
   SupplierPurchaseBatch,
   SupplierSummaryRow,
 } from '../types';
 import { BusinessCardStudioView } from './BusinessCardStudioView';
+import { EventCalendarView } from './EventCalendarView';
 import { InvoiceStudioView } from './InvoiceStudioView';
 import { MemoModal } from './MemoModal';
 import {
@@ -101,6 +102,7 @@ interface AdminDashboardProps {
 
 type AdminSection =
   | 'dashboard'
+  | 'event-calendar'
   | 'add-product'
   | 'inventory'
   | 'shop-page'
@@ -117,7 +119,7 @@ type AdminSection =
   | 'supplier-table'
   | 'product-table'
   | 'orders-manage'
-  | 'stock-movements'
+  | 'sale-entries'
   | 'total-expenses'
   | 'staff'
   | 'expenses'
@@ -130,6 +132,7 @@ type AdminSection =
 
 const VALID_ADMIN_SECTIONS: AdminSection[] = [
   'dashboard',
+  'event-calendar',
   'add-product',
   'inventory',
   'shop-page',
@@ -146,7 +149,7 @@ const VALID_ADMIN_SECTIONS: AdminSection[] = [
   'supplier-table',
   'product-table',
   'orders-manage',
-  'stock-movements',
+  'sale-entries',
   'total-expenses',
   'staff',
   'expenses',
@@ -202,13 +205,37 @@ const EXPENSE_CATEGORIES = [
   { value: 'অন্যান্য', en: 'Others' },
 ];
 
-const STAFF_DESIGNATIONS = [
-  { value: 'সেলসম্যান', en: 'Salesman' },
-  { value: 'ক্যাশিয়ার', en: 'Cashier' },
-  { value: 'স্টোর ম্যানেজার', en: 'Store Manager' },
-  { value: 'ডেলিভারি ম্যান', en: 'Delivery Man' },
-  { value: 'স্টক অ্যাসিস্ট্যান্ট', en: 'Stock Assistant' },
+type AssignableDashboardRole = 'ADMIN' | 'STORE_MANAGER' | 'SALESMAN';
+
+const STAFF_DESIGNATIONS: Array<{
+  value: string;
+  en: string;
+  systemRole: AssignableDashboardRole;
+}> = [
+  { value: 'অ্যাডমিন', en: 'Admin', systemRole: 'ADMIN' },
+  { value: 'স্টোর ম্যানেজার', en: 'Store Manager', systemRole: 'STORE_MANAGER' },
+  { value: 'সেলসম্যান', en: 'Salesman', systemRole: 'SALESMAN' },
 ];
+
+const SALESMAN_ALLOWED_SECTIONS = new Set<AdminSection>([
+  'inventory',
+  'single-sale',
+  'single-sale-list',
+  'wholesale-sale',
+  'wholesale-sale-list',
+  'make-quotation',
+  'quotation-list',
+  'sale-entries',
+  'invoices',
+  'profile',
+]);
+
+const STORE_MANAGER_BLOCKED_SECTIONS = new Set<AdminSection>([
+  'staff',
+  'settings',
+  'invoice-studio',
+  'business-card-studio',
+]);
 
 function isUnsizedValue(sz?: string | null): boolean {
   const clean = (sz || '').trim().toUpperCase();
@@ -338,9 +365,36 @@ export function AdminDashboard({
   const { firebaseUser, profile, logout, refreshProfile } = useAuth();
   const { theme, setTheme, lang, setLang, tr } = usePreferences();
   const { shopSettings, setShopSettings } = useShopSettings();
-  const [section, setSection] = useState<AdminSection>(() =>
-    resolveAdminSection(initialSection)
+
+  const userRole = profile?.role;
+  const isAdmin = userRole === 'ADMIN';
+  const isStoreManager = userRole === 'STORE_MANAGER';
+  const isSalesman = userRole === 'SALESMAN';
+  const canManageAllOps = isAdmin || isStoreManager;
+  const canDelete = isAdmin;
+  const canSeeCostPrice = isAdmin || isStoreManager;
+  const defaultLandingSection: AdminSection = isSalesman ? 'single-sale' : 'dashboard';
+
+  const canAccessSection = useCallback(
+    (sec: AdminSection): boolean => {
+      if (isAdmin) return true;
+      if (isStoreManager) return !STORE_MANAGER_BLOCKED_SECTIONS.has(sec);
+      if (isSalesman) return SALESMAN_ALLOWED_SECTIONS.has(sec);
+      return false;
+    },
+    [isAdmin, isStoreManager, isSalesman]
   );
+
+  const [section, setSection] = useState<AdminSection>(() => {
+    const resolved = resolveAdminSection(initialSection);
+    if (profile?.role === 'SALESMAN' && !SALESMAN_ALLOWED_SECTIONS.has(resolved)) {
+      return 'single-sale';
+    }
+    if (profile?.role === 'STORE_MANAGER' && STORE_MANAGER_BLOCKED_SECTIONS.has(resolved)) {
+      return 'dashboard';
+    }
+    return resolved;
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [openMenuGroup, setOpenMenuGroup] = useState<
@@ -375,7 +429,7 @@ export function AdminDashboard({
     }
     if (
       resolved === 'orders-manage' ||
-      resolved === 'stock-movements' ||
+      resolved === 'sale-entries' ||
       resolved === 'total-expenses'
     ) {
       return 'reports';
@@ -388,7 +442,6 @@ export function AdminDashboard({
 
   const [overview, setOverview] = useState<AdminOverviewStats | null>(null);
   const [inventory, setInventory] = useState<InventoryRow[]>([]);
-  const [movements, setMovements] = useState<StockMovement[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [quotations, setQuotations] = useState<SaleQuotation[]>([]);
   const [editingQuotation, setEditingQuotation] = useState<SaleQuotation | null>(null);
@@ -399,6 +452,7 @@ export function AdminDashboard({
   const [usersList, setUsersList] = useState<DbUser[]>([]);
   const [expenses, setExpenses] = useState<ShopExpense[]>([]);
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [adminEvents, setAdminEvents] = useState<AdminEvent[]>([]);
   const [suppliersList, setSuppliersList] = useState<Supplier[]>([]);
   const [supplierSummaries, setSupplierSummaries] = useState<SupplierSummaryRow[]>([]);
   const [ledgerData, setLedgerData] = useState<{
@@ -473,7 +527,8 @@ export function AdminDashboard({
   const [editWsProductSearch, setEditWsProductSearch] = useState('');
   const [editWsSaving, setEditWsSaving] = useState(false);
   const [ordersManageSearch, setOrdersManageSearch] = useState('');
-  const [stockMovementsSearch, setStockMovementsSearch] = useState('');
+  const [saleEntriesSearch, setSaleEntriesSearch] = useState('');
+  const [saleEntriesTypeFilter, setSaleEntriesTypeFilter] = useState<'ALL' | 'RETAIL' | 'WHOLESALE'>('ALL');
   const [expensesSearch, setExpensesSearch] = useState('');
   const [addSupplierSearch, setAddSupplierSearch] = useState('');
   const [supplierDetailSearch, setSupplierDetailSearch] = useState('');
@@ -613,8 +668,17 @@ export function AdminDashboard({
   const [staffSalary, setStaffSalary] = useState('');
   const [staffNid, setStaffNid] = useState('');
   const [staffAddress, setStaffAddress] = useState('');
+  const [staffGrantAdminOnCreate, setStaffGrantAdminOnCreate] = useState(false);
   const [staffSubmitting, setStaffSubmitting] = useState(false);
   const [confirmDeleteStaffId, setConfirmDeleteStaffId] = useState<number | null>(null);
+
+  // Admin & Staff Access Management
+  const [adminInviteEmail, setAdminInviteEmail] = useState('');
+  const [adminInviteName, setAdminInviteName] = useState('');
+  const [adminInviteRole, setAdminInviteRole] = useState<AssignableDashboardRole>('ADMIN');
+  const [adminGranting, setAdminGranting] = useState(false);
+  const [updatingAdminUserId, setUpdatingAdminUserId] = useState<number | null>(null);
+  const [confirmRevokeAdminId, setConfirmRevokeAdminId] = useState<number | null>(null);
 
   // Supplier Management form
   const [supName, setSupName] = useState('');
@@ -750,15 +814,23 @@ export function AdminDashboard({
   }, [shopSettings]);
 
   useEffect(() => {
-    if (
+    const blockedByVisibility =
       (!isAddProductPageVisible && section === 'add-product') ||
-      (!isWholesaleOrderPageVisible && section === 'wholesale-order')
-    ) {
-      setSection('dashboard');
+      (!isWholesaleOrderPageVisible && section === 'wholesale-order');
+    if (blockedByVisibility || (userRole && !canAccessSection(section))) {
+      setSection(defaultLandingSection);
       setOpenMenuGroup(null);
-      onSectionChange?.('dashboard');
+      onSectionChange?.(defaultLandingSection);
     }
-  }, [isAddProductPageVisible, isWholesaleOrderPageVisible, section, onSectionChange]);
+  }, [
+    isAddProductPageVisible,
+    isWholesaleOrderPageVisible,
+    section,
+    userRole,
+    canAccessSection,
+    defaultLandingSection,
+    onSectionChange,
+  ]);
 
   const showToastMsg = (msg: string) => {
     setToast(msg);
@@ -767,9 +839,10 @@ export function AdminDashboard({
 
   useEffect(() => {
     if (initialSection) {
-      setSection(resolveAdminSection(initialSection));
+      const resolved = resolveAdminSection(initialSection);
+      setSection(canAccessSection(resolved) ? resolved : defaultLandingSection);
     }
-  }, [initialSection]);
+  }, [initialSection, canAccessSection, defaultLandingSection]);
 
   const loadAllAdmin = useCallback(
     async (silent = false) => {
@@ -778,6 +851,12 @@ export function AdminDashboard({
         setError(null);
       }
       try {
+        const emptyLedger = {
+          entries: [] as LedgerEntry[],
+          totalDebit: 0,
+          totalCredit: 0,
+          currentBalance: 0,
+        };
         const [
           ovRes,
           invRes,
@@ -789,28 +868,41 @@ export function AdminDashboard({
           stfRes,
           supRes,
           supSumRes,
+          evRes,
         ] = await Promise.all([
-          apiFetch<AdminOverviewStats>('/api/admin/overview'),
-          apiFetch<{ rows: InventoryRow[]; movements: StockMovement[] }>(
-            '/api/admin/inventory'
-          ),
+          canManageAllOps
+            ? apiFetch<AdminOverviewStats>('/api/admin/overview')
+            : Promise.resolve(null),
+          apiFetch<{ rows: InventoryRow[] }>('/api/admin/inventory'),
           apiFetch<Order[]>('/api/admin/orders'),
           apiFetch<SaleQuotation[]>('/api/admin/quotations'),
           apiFetch<DbUser[]>('/api/admin/users'),
-          apiFetch<ShopExpense[]>('/api/admin/expenses'),
-          apiFetch<{
-            entries: LedgerEntry[];
-            totalDebit: number;
-            totalCredit: number;
-            currentBalance: number;
-          }>('/api/admin/ledger'),
-          apiFetch<StaffMember[]>('/api/admin/staff'),
-          apiFetch<Supplier[]>('/api/admin/suppliers'),
-          apiFetch<SupplierSummaryRow[]>('/api/admin/suppliers/summary'),
+          canManageAllOps
+            ? apiFetch<ShopExpense[]>('/api/admin/expenses')
+            : Promise.resolve([] as ShopExpense[]),
+          canManageAllOps
+            ? apiFetch<{
+                entries: LedgerEntry[];
+                totalDebit: number;
+                totalCredit: number;
+                currentBalance: number;
+              }>('/api/admin/ledger')
+            : Promise.resolve(emptyLedger),
+          isAdmin
+            ? apiFetch<StaffMember[]>('/api/admin/staff')
+            : Promise.resolve([] as StaffMember[]),
+          canManageAllOps
+            ? apiFetch<Supplier[]>('/api/admin/suppliers')
+            : Promise.resolve([] as Supplier[]),
+          canManageAllOps
+            ? apiFetch<SupplierSummaryRow[]>('/api/admin/suppliers/summary')
+            : Promise.resolve([] as SupplierSummaryRow[]),
+          canManageAllOps
+            ? apiFetch<AdminEvent[]>('/api/admin/events')
+            : Promise.resolve([] as AdminEvent[]),
         ]);
         setOverview(ovRes);
         setInventory(invRes.rows);
-        setMovements(invRes.movements);
         setOrders(ordRes);
         setQuotations(quotRes);
         setUsersList(usrRes);
@@ -819,6 +911,7 @@ export function AdminDashboard({
         setStaffList(stfRes);
         setSuppliersList(supRes);
         setSupplierSummaries(supSumRes);
+        setAdminEvents(evRes);
       } catch (err: any) {
         if (!silent) {
           setError(
@@ -832,7 +925,7 @@ export function AdminDashboard({
         }
       }
     },
-    [tr]
+    [tr, isAdmin, canManageAllOps]
   );
 
   useEffect(() => {
@@ -1682,6 +1775,8 @@ export function AdminDashboard({
       .filter(
         (u) =>
           u.role !== 'ADMIN' &&
+          u.role !== 'STORE_MANAGER' &&
+          u.role !== 'SALESMAN' &&
           u.role !== 'STAFF' &&
           (u.wholesalerStatus === 'PENDING' || u.wholesalerStatus === 'REJECTED')
       )
@@ -1897,28 +1992,45 @@ export function AdminDashboard({
     );
   }, [orders, ordersManageSearch]);
 
-  const inventoryById = useMemo(
-    () => new Map(inventory.map((r) => [r.id, r])),
-    [inventory]
+  const combinedSaleEntriesAll = useMemo(
+    () => sortByNewestFirst(orders.filter((o) => o.status !== 'CANCELLED')),
+    [orders]
   );
 
-  const filteredStockMovements = useMemo(() => {
-    const q = stockMovementsSearch.trim().toLowerCase();
-    if (!q) return movements;
-    return movements.filter((m) => {
-      const invRow = inventoryById.get(m.variantId);
+  const combinedSaleEntries = useMemo(() => {
+    const q = saleEntriesSearch.trim().toLowerCase();
+    return combinedSaleEntriesAll.filter((o) => {
+      if (saleEntriesTypeFilter !== 'ALL' && o.orderType !== saleEntriesTypeFilter) {
+        return false;
+      }
+      if (!q) return true;
       return (
-        `#${m.variantId}`.includes(q) ||
-        String(m.variantId).includes(q) ||
-        m.type.toLowerCase().includes(q) ||
-        (m.reference || '').toLowerCase().includes(q) ||
-        (m.note || '').toLowerCase().includes(q) ||
-        formatDatePart(m.createdAt).toLowerCase().includes(q) ||
-        (invRow?.productTitle.toLowerCase().includes(q) ?? false) ||
-        (invRow?.sku.toLowerCase().includes(q) ?? false)
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q) ||
+        o.orderNumber.toLowerCase().includes(q) ||
+        (o.memo?.memoNumber.toLowerCase().includes(q) ?? false) ||
+        formatDatePart(o.createdAt).toLowerCase().includes(q) ||
+        o.items.some(
+          (it) =>
+            it.productTitle.toLowerCase().includes(q) ||
+            it.sku.toLowerCase().includes(q)
+        )
       );
     });
-  }, [movements, stockMovementsSearch, inventoryById]);
+  }, [combinedSaleEntriesAll, saleEntriesSearch, saleEntriesTypeFilter]);
+
+  const combinedSaleEntriesStats = useMemo(() => {
+    const singleCount = combinedSaleEntriesAll.filter((o) => o.orderType === 'RETAIL').length;
+    const wholesaleCount = combinedSaleEntriesAll.filter(
+      (o) => o.orderType === 'WHOLESALE'
+    ).length;
+    return {
+      totalCount: combinedSaleEntriesAll.length,
+      singleCount,
+      wholesaleCount,
+      totalAmount: combinedSaleEntriesAll.reduce((s, o) => s + o.totalAmount, 0),
+    };
+  }, [combinedSaleEntriesAll]);
 
   const filteredExpensesHistory = useMemo(() => {
     const q = expensesSearch.trim().toLowerCase();
@@ -2212,8 +2324,9 @@ export function AdminDashboard({
         ),
         meta: formatBDT(o.totalAmount),
         createdAt: o.createdAt,
-        targetSection:
-          o.orderType === 'WHOLESALE'
+        targetSection: isSalesman
+          ? 'sale-entries'
+          : o.orderType === 'WHOLESALE'
             ? isWholesaleOrderPageVisible
               ? 'wholesale-order'
               : 'wholesale-table'
@@ -2221,16 +2334,18 @@ export function AdminDashboard({
       });
     }
 
-    for (const le of ledgerData.entries.slice(0, 8)) {
-      const amount = le.credit > 0 ? le.credit : le.debit;
-      items.push({
-        id: `led-${le.id}`,
-        kind: 'payment',
-        title: le.description || tr('লেজার লেনদেন', 'Ledger transaction'),
-        meta: formatBDT(amount),
-        createdAt: le.createdAt,
-        targetSection: 'ledger',
-      });
+    if (canManageAllOps) {
+      for (const le of ledgerData.entries.slice(0, 8)) {
+        const amount = le.credit > 0 ? le.credit : le.debit;
+        items.push({
+          id: `led-${le.id}`,
+          kind: 'payment',
+          title: le.description || tr('লেজার লেনদেন', 'Ledger transaction'),
+          meta: formatBDT(amount),
+          createdAt: le.createdAt,
+          targetSection: 'ledger',
+        });
+      }
     }
 
     return items
@@ -2239,7 +2354,7 @@ export function AdminDashboard({
           new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
       )
       .slice(0, 3);
-  }, [orders, ledgerData.entries, tr]);
+  }, [orders, ledgerData.entries, tr, isSalesman, canManageAllOps, isWholesaleOrderPageVisible]);
 
   const notifications = useMemo<AdminNotificationItem[]>(() => {
     const items: AdminNotificationItem[] = [];
@@ -3176,9 +3291,134 @@ export function AdminDashboard({
     }
   };
 
+  const formatDashboardRoleLabel = (role: string) => {
+    if (role === 'ADMIN') return tr('অ্যাডমিন (Admin)', 'Admin');
+    if (role === 'STORE_MANAGER') return tr('স্টোর ম্যানেজার (Store Manager)', 'Store Manager');
+    if (role === 'SALESMAN') return tr('সেলসম্যান (Salesman)', 'Salesman');
+    return role;
+  };
+
+  const dashboardAccessUsers = useMemo(
+    () =>
+      usersList.filter(
+        (u) => u.role === 'ADMIN' || u.role === 'STORE_MANAGER' || u.role === 'SALESMAN'
+      ),
+    [usersList]
+  );
+
+  const handleGrantAdminAccess = async (
+    emailInput: string,
+    nameInput?: string,
+    roleInput: AssignableDashboardRole = adminInviteRole
+  ) => {
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!cleanEmail) {
+      setError(tr('অ্যাক্সেস দিতে ইমেইল দিন।', 'Please enter an email address.'));
+      return;
+    }
+    setError(null);
+    setAdminGranting(true);
+    try {
+      const res = await apiFetch<{ user: DbUser; createdPending: boolean }>(
+        '/api/admin/users/grant-admin',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            email: cleanEmail,
+            name: nameInput?.trim() || '',
+            role: roleInput,
+          }),
+        }
+      );
+      setAdminInviteEmail('');
+      setAdminInviteName('');
+      const roleLabel = formatDashboardRoleLabel(roleInput);
+      showToastMsg(
+        res.createdPending
+          ? tr(
+              `${cleanEmail} কে ${roleLabel} অ্যাক্সেস দেওয়া হয়েছে (প্রথমবার লগইন করলেই ড্যাশবোর্ড পাবেন)।`,
+              `${roleLabel} access pre-approved for ${cleanEmail} (activates on first sign-in).`
+            )
+          : tr(
+              `${cleanEmail} এখন ${roleLabel} অ্যাক্সেস পেয়েছেন।`,
+              `${cleanEmail} now has ${roleLabel} access.`
+            )
+      );
+      await loadAllAdmin();
+    } catch (err: any) {
+      setError(err?.message || tr('অ্যাক্সেস দেওয়া যায়নি', 'Failed to grant dashboard access'));
+    } finally {
+      setAdminGranting(false);
+    }
+  };
+
+  const handleChangeDashboardUserRole = async (
+    targetUser: DbUser,
+    nextRole: AssignableDashboardRole
+  ) => {
+    setError(null);
+    setUpdatingAdminUserId(targetUser.id);
+    try {
+      await apiFetch(`/api/admin/users/${targetUser.id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: nextRole }),
+      });
+      showToastMsg(
+        tr(
+          `${targetUser.email} এর রোল ${formatDashboardRoleLabel(nextRole)} করা হয়েছে।`,
+          `Updated ${targetUser.email} role to ${formatDashboardRoleLabel(nextRole)}.`
+        )
+      );
+      await loadAllAdmin();
+    } catch (err: any) {
+      setError(err?.message || tr('রোল পরিবর্তন করা যায়নি', 'Failed to update role'));
+    } finally {
+      setUpdatingAdminUserId(null);
+    }
+  };
+
+  const handleRevokeAdminAccess = async (targetUser: DbUser) => {
+    setError(null);
+    setUpdatingAdminUserId(targetUser.id);
+    try {
+      await apiFetch(`/api/admin/users/${targetUser.id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'CUSTOMER' }),
+      });
+      setConfirmRevokeAdminId(null);
+      showToastMsg(
+        tr(
+          `${targetUser.email} এর ড্যাশবোর্ড অ্যাক্সেস সরানো হয়েছে।`,
+          `Dashboard access removed for ${targetUser.email}.`
+        )
+      );
+      await loadAllAdmin();
+    } catch (err: any) {
+      setError(err?.message || tr('অ্যাক্সেস সরানো যায়নি', 'Failed to revoke dashboard access'));
+    } finally {
+      setUpdatingAdminUserId(null);
+    }
+  };
+
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const trimmedEmail = staffEmail.trim();
+    const selectedDesignationMeta = STAFF_DESIGNATIONS.find(
+      (d) => d.value === staffDesignation
+    );
+    const targetRole: AssignableDashboardRole =
+      selectedDesignationMeta?.systemRole || 'SALESMAN';
+
+    if (staffGrantAdminOnCreate && !trimmedEmail) {
+      setError(
+        tr(
+          'ড্যাশবোর্ড অ্যাক্সেস দিতে হলে স্টাফের ইমেইল ঠিকানা দিতে হবে।',
+          'Email is required to grant Dashboard access.'
+        )
+      );
+      return;
+    }
     setStaffSubmitting(true);
     try {
       await apiFetch<StaffMember>('/api/admin/staff', {
@@ -3186,13 +3426,28 @@ export function AdminDashboard({
         body: JSON.stringify({
           name: staffName,
           phone: staffPhone,
-          email: staffEmail,
+          email: trimmedEmail,
           designation: staffDesignation,
           salary: staffSalary ? Number(staffSalary) : 0,
           nidNumber: staffNid,
           address: staffAddress,
         }),
       });
+      let grantedPending = false;
+      if (staffGrantAdminOnCreate && trimmedEmail) {
+        const res = await apiFetch<{ user: DbUser; createdPending: boolean }>(
+          '/api/admin/users/grant-admin',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              email: trimmedEmail,
+              name: staffName,
+              role: targetRole,
+            }),
+          }
+        );
+        grantedPending = res.createdPending;
+      }
       setStaffName('');
       setStaffPhone('');
       setStaffEmail('');
@@ -3200,8 +3455,20 @@ export function AdminDashboard({
       setStaffSalary('');
       setStaffNid('');
       setStaffAddress('');
+      setStaffGrantAdminOnCreate(false);
+      const roleLabel = formatDashboardRoleLabel(targetRole);
       showToastMsg(
-        tr('নতুন স্টাফ সফলভাবে যুক্ত হয়েছে।', 'New staff member added.')
+        staffGrantAdminOnCreate
+          ? grantedPending
+            ? tr(
+                `নতুন স্টাফ যুক্ত হয়েছে এবং ${roleLabel} অ্যাক্সেস অনুমোদিত হয়েছে (লগইন করলেই ঢুকতে পারবেন)।`,
+                `Staff added and ${roleLabel} access pre-approved.`
+              )
+            : tr(
+                `নতুন স্টাফ যুক্ত হয়েছে এবং ${roleLabel} অ্যাক্সেস দেওয়া হয়েছে।`,
+                `Staff added with ${roleLabel} access.`
+              )
+          : tr('নতুন স্টাফ সফলভাবে যুক্ত হয়েছে।', 'New staff member added.')
       );
       await loadAllAdmin();
     } catch (err: any) {
@@ -3582,7 +3849,7 @@ export function AdminDashboard({
     }
     if (
       target === 'orders-manage' ||
-      target === 'stock-movements' ||
+      target === 'sale-entries' ||
       target === 'total-expenses'
     ) {
       return 'reports';
@@ -3594,6 +3861,7 @@ export function AdminDashboard({
   };
 
   const selectSection = (next: AdminSection) => {
+    if (!canAccessSection(next)) return;
     setSection(next);
     setOpenMenuGroup(getParentMenuGroup(next));
     setMobileMenuOpen(false);
@@ -3613,8 +3881,9 @@ export function AdminDashboard({
       onSelect: () => void;
     }> = [];
 
-    const navPages: Array<{ id: AdminSection; label: string; keywords: string }> = [
+    const rawNavPages: Array<{ id: AdminSection; label: string; keywords: string }> = [
       { id: 'dashboard', label: tr('ড্যাশবোর্ড', 'Dashboard'), keywords: 'dashboard home ড্যাশবোর্ড' },
+      { id: 'event-calendar', label: tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar'), keywords: 'event calendar plan note schedule ইভেন্ট ক্যালেন্ডার প্ল্যান' },
       { id: 'inventory', label: tr('ইনভেন্টরি / স্টক', 'Inventory / Stock'), keywords: 'inventory stock ইনভেন্টরি স্টক' },
       ...(isAddProductPageVisible
         ? [{ id: 'add-product' as AdminSection, label: tr('নতুন পণ্য যোগ করুন', 'Add Product'), keywords: 'add product নতুন পণ্য' }]
@@ -3622,16 +3891,19 @@ export function AdminDashboard({
       { id: 'single-sale', label: tr('সিঙ্গেল সেল', 'Single Sale'), keywords: 'single sale pos সিঙ্গেল সেল' },
       { id: 'single-sale-list', label: tr('সিঙ্গেল সেল লিস্ট', 'Single Sale List'), keywords: 'single sale list সিঙ্গেল সেল লিস্ট' },
       { id: 'wholesale-sale', label: tr('হোলসেল সেল', 'Wholesale Sale'), keywords: 'wholesale sale pos হোলসেল সেল' },
+      { id: 'wholesale-sale-list', label: tr('হোলসেল সেল লিস্ট', 'Wholesale Sale List'), keywords: 'wholesale sale list হোলসেল সেল লিস্ট' },
       ...(isWholesaleOrderPageVisible
         ? [{ id: 'wholesale-order' as AdminSection, label: tr('হোলসেল অর্ডার', 'Wholesale Order'), keywords: 'wholesale order wholesale applications হোলসেল অর্ডার হোলসেলার আবেদন' }]
         : []),
       { id: 'wholesale-table', label: tr('হোলসেল টেবিল', 'Wholesale Table'), keywords: 'wholesale table হোলসেল টেবিল' },
+      { id: 'sale-entries', label: tr('সকল বিক্রয় এন্ট্রি', 'All Sale Entries'), keywords: 'sale entries memo বিক্রয় এন্ট্রি মেমো' },
       { id: 'orders-manage', label: tr('সকল অর্ডার', 'All Orders'), keywords: 'orders manage অর্ডার' },
       { id: 'supplier-table', label: tr('সাপ্লায়ার টেবিল', 'Supplier Table'), keywords: 'supplier সাপ্লায়ার' },
       { id: 'ledger', label: tr('লেজার বুক', 'General Ledger'), keywords: 'ledger হিসাব' },
       { id: 'profile', label: tr('প্রোফাইল', 'Profile'), keywords: 'profile account প্রোফাইল' },
       { id: 'settings', label: tr('সেটিংস', 'Settings'), keywords: 'settings সেটিংস' },
     ];
+    const navPages = rawNavPages.filter((pg) => canAccessSection(pg.id));
 
     for (const pg of navPages) {
       if (
@@ -3671,23 +3943,25 @@ export function AdminDashboard({
       }
     }
 
-    for (const w of wholesalerSummaries) {
-      if (matches.length >= 12) break;
-      if (
-        w.name.toLowerCase().includes(q) ||
-        w.phone.toLowerCase().includes(q) ||
-        w.companyName.toLowerCase().includes(q)
-      ) {
-        matches.push({
-          id: `whl-${w.key}`,
-          category: tr('হোলসেলার', 'Wholesaler'),
-          title: w.name,
-          subtitle: [w.phone, w.address].filter(Boolean).join(' · ') || tr('হোলসেল পার্টনার', 'Wholesale partner'),
-          onSelect: () => {
-            setSelectedWholesalerKey(w.key);
-            selectSection('wholesale-table');
-          },
-        });
+    if (canAccessSection('wholesale-table')) {
+      for (const w of wholesalerSummaries) {
+        if (matches.length >= 12) break;
+        if (
+          w.name.toLowerCase().includes(q) ||
+          w.phone.toLowerCase().includes(q) ||
+          w.companyName.toLowerCase().includes(q)
+        ) {
+          matches.push({
+            id: `whl-${w.key}`,
+            category: tr('হোলসেলার', 'Wholesaler'),
+            title: w.name,
+            subtitle: [w.phone, w.address].filter(Boolean).join(' · ') || tr('হোলসেল পার্টনার', 'Wholesale partner'),
+            onSelect: () => {
+              setSelectedWholesalerKey(w.key);
+              selectSection('wholesale-table');
+            },
+          });
+        }
       }
     }
 
@@ -3704,7 +3978,10 @@ export function AdminDashboard({
           title: `#${o.orderNumber} · ${o.customerName}`,
           subtitle: `${o.customerPhone} · ${formatBDT(o.totalAmount)}`,
           onSelect: () => {
-            if (o.orderType === 'WHOLESALE') {
+            if (isSalesman) {
+              setSaleEntriesSearch(o.orderNumber);
+              selectSection('sale-entries');
+            } else if (o.orderType === 'WHOLESALE') {
               if (isWholesaleOrderPageVisible) {
                 setWholesaleOrderSearch(o.orderNumber);
                 selectSection('wholesale-order');
@@ -3728,6 +4005,8 @@ export function AdminDashboard({
     orders,
     isAddProductPageVisible,
     isWholesaleOrderPageVisible,
+    canAccessSection,
+    isSalesman,
     tr,
   ]);
 
@@ -4143,7 +4422,7 @@ export function AdminDashboard({
             {!collapsed && (
               <button
                 type="button"
-                onClick={() => selectSection('dashboard')}
+                onClick={() => selectSection(defaultLandingSection)}
                 className="font-display text-lg font-bold tracking-tight text-[#4F46E5] cursor-pointer min-h-[40px] flex items-center gap-2 min-w-0 truncate"
               >
                 {shopSettings.logoUrl && (
@@ -4197,17 +4476,31 @@ export function AdminDashboard({
           }`}
         >
           <nav className="space-y-1">
-            <button
-              type="button"
-              onClick={() => selectSection('dashboard')}
-              title={collapsed ? tr('ড্যাশবোর্ড', 'Dashboard') : undefined}
-              className={navBtnClass(section === 'dashboard')}
-            >
-              <Home className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('ড্যাশবোর্ড', 'Dashboard')}</span>}
-            </button>
+            {canAccessSection('dashboard') && (
+              <button
+                type="button"
+                onClick={() => selectSection('dashboard')}
+                title={collapsed ? tr('ড্যাশবোর্ড', 'Dashboard') : undefined}
+                className={navBtnClass(section === 'dashboard')}
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('ড্যাশবোর্ড', 'Dashboard')}</span>}
+              </button>
+            )}
 
-            {isAddProductPageVisible && (
+            {canAccessSection('event-calendar') && (
+              <button
+                type="button"
+                onClick={() => selectSection('event-calendar')}
+                title={collapsed ? tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar') : undefined}
+                className={navBtnClass(section === 'event-calendar')}
+              >
+                <Calendar className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar')}</span>}
+              </button>
+            )}
+
+            {canAccessSection('add-product') && isAddProductPageVisible && (
               <button
                 type="button"
                 onClick={() => selectSection('add-product')}
@@ -4229,15 +4522,17 @@ export function AdminDashboard({
               {!collapsed && <span>{tr('ইনভেন্টরি লিস্ট', 'Inventory List')}</span>}
             </button>
 
-            <button
-              type="button"
-              onClick={() => selectSection('shop-page')}
-              title={collapsed ? tr('শপ পেজ', 'Shop Page') : undefined}
-              className={navBtnClass(section === 'shop-page')}
-            >
-              <Store className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('শপ পেজ (Shop Page)', 'Shop Page')}</span>}
-            </button>
+            {canAccessSection('shop-page') && (
+              <button
+                type="button"
+                onClick={() => selectSection('shop-page')}
+                title={collapsed ? tr('শপ পেজ', 'Shop Page') : undefined}
+                className={navBtnClass(section === 'shop-page')}
+              >
+                <Store className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('শপ পেজ (Shop Page)', 'Shop Page')}</span>}
+              </button>
+            )}
 
             {/* সিঙ্গেল সেল collapsible */}
             <div className="relative">
@@ -4372,7 +4667,7 @@ export function AdminDashboard({
                       >
                         <span className="text-xs">{tr('হোলসেল সেল লিস্ট', 'Wholesale Sale List')}</span>
                       </button>
-                      {isWholesaleOrderPageVisible && (
+                      {canAccessSection('wholesale-order') && isWholesaleOrderPageVisible && (
                         <button
                           type="button"
                           tabIndex={isCustomersExpanded ? 0 : -1}
@@ -4392,17 +4687,19 @@ export function AdminDashboard({
                           </span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        tabIndex={isCustomersExpanded ? 0 : -1}
-                        onClick={() => {
-                          setSelectedWholesalerKey(null);
-                          selectSection('wholesale-table');
-                        }}
-                        className={navBtnClass(section === 'wholesale-table')}
-                      >
-                        <span className="text-xs">{tr('হোলসেল টেবিল', 'Wholesale Table')}</span>
-                      </button>
+                      {canAccessSection('wholesale-table') && (
+                        <button
+                          type="button"
+                          tabIndex={isCustomersExpanded ? 0 : -1}
+                          onClick={() => {
+                            setSelectedWholesalerKey(null);
+                            selectSection('wholesale-table');
+                          }}
+                          className={navBtnClass(section === 'wholesale-table')}
+                        >
+                          <span className="text-xs">{tr('হোলসেল টেবিল', 'Wholesale Table')}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -4482,95 +4779,97 @@ export function AdminDashboard({
               )}
             </div>
 
-            {/* সাপ্লায়ার collapsible */}
-            <div className="relative">
-              <button
-                type="button"
-                title={collapsed ? tr('সাপ্লায়ার (Supplier)', 'Supplier') : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    setSidebarCollapsed(false);
-                    setOpenMenuGroup('supplier');
-                  } else if (openMenuGroup === 'supplier') {
-                    setOpenMenuGroup(null);
-                  } else {
-                    setOpenMenuGroup('supplier');
-                  }
-                }}
-                className={`w-full min-h-[44px] flex items-center ${
-                  collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                  section === 'supplier-purchase' ||
-                  section === 'add-supplier' ||
-                  section === 'supplier-table' ||
-                  section === 'product-table'
-                    ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Truck className="w-4 h-4 shrink-0" />
-                  {!collapsed && <span>{tr('সাপ্লায়ার (Supplier)', 'Suppliers')}</span>}
-                </span>
-                {!collapsed && (
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                      isSupplierExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                )}
-              </button>
-              {!collapsed && (
-                <div
-                  aria-hidden={!isSupplierExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                    isSupplierExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            {/* সাপ্লায়ার collapsible (Admin & Store Manager only) */}
+            {canAccessSection('supplier-purchase') && (
+              <div className="relative">
+                <button
+                  type="button"
+                  title={collapsed ? tr('সাপ্লায়ার (Supplier)', 'Supplier') : undefined}
+                  onClick={() => {
+                    if (collapsed) {
+                      setSidebarCollapsed(false);
+                      setOpenMenuGroup('supplier');
+                    } else if (openMenuGroup === 'supplier') {
+                      setOpenMenuGroup(null);
+                    } else {
+                      setOpenMenuGroup('supplier');
+                    }
+                  }}
+                  className={`w-full min-h-[44px] flex items-center ${
+                    collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                  } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                    section === 'supplier-purchase' ||
+                    section === 'add-supplier' ||
+                    section === 'supplier-table' ||
+                    section === 'product-table'
+                      ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                      : 'text-zinc-700 hover:bg-zinc-100'
                   }`}
                 >
-                  <div className="overflow-hidden">
-                    <div className="pl-7 pr-1 py-1 space-y-1">
-                      <button
-                        type="button"
-                        tabIndex={isSupplierExpanded ? 0 : -1}
-                        onClick={() => selectSection('supplier-purchase')}
-                        className={navBtnClass(section === 'supplier-purchase')}
-                      >
-                        <span className="text-xs">{tr('পণ্য ক্রয় (Bulk)', 'Bulk Purchase')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isSupplierExpanded ? 0 : -1}
-                        onClick={() => selectSection('add-supplier')}
-                        className={navBtnClass(section === 'add-supplier')}
-                      >
-                        <span className="text-xs">{tr('সাপ্লায়ার যোগ করুন', 'Add Supplier')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isSupplierExpanded ? 0 : -1}
-                        onClick={() => {
-                          setSelectedSupplierId(null);
-                          selectSection('supplier-table');
-                        }}
-                        className={navBtnClass(section === 'supplier-table')}
-                      >
-                        <span className="text-xs">{tr('সাপ্লায়ার টেবিল', 'Supplier Table')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isSupplierExpanded ? 0 : -1}
-                        onClick={() => selectSection('product-table')}
-                        className={navBtnClass(section === 'product-table')}
-                      >
-                        <span className="text-xs">{tr('প্রোডাক্ট টেবিল', 'Product Table')}</span>
-                      </button>
+                  <span className="flex items-center gap-3">
+                    <Truck className="w-4 h-4 shrink-0" />
+                    {!collapsed && <span>{tr('সাপ্লায়ার (Supplier)', 'Suppliers')}</span>}
+                  </span>
+                  {!collapsed && (
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                        isSupplierExpanded ? 'rotate-90' : ''
+                      }`}
+                    />
+                  )}
+                </button>
+                {!collapsed && (
+                  <div
+                    aria-hidden={!isSupplierExpanded}
+                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                      isSupplierExpanded
+                        ? 'grid-rows-[1fr] opacity-100'
+                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="pl-7 pr-1 py-1 space-y-1">
+                        <button
+                          type="button"
+                          tabIndex={isSupplierExpanded ? 0 : -1}
+                          onClick={() => selectSection('supplier-purchase')}
+                          className={navBtnClass(section === 'supplier-purchase')}
+                        >
+                          <span className="text-xs">{tr('পণ্য ক্রয় (Bulk)', 'Bulk Purchase')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={isSupplierExpanded ? 0 : -1}
+                          onClick={() => selectSection('add-supplier')}
+                          className={navBtnClass(section === 'add-supplier')}
+                        >
+                          <span className="text-xs">{tr('সাপ্লায়ার যোগ করুন', 'Add Supplier')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={isSupplierExpanded ? 0 : -1}
+                          onClick={() => {
+                            setSelectedSupplierId(null);
+                            selectSection('supplier-table');
+                          }}
+                          className={navBtnClass(section === 'supplier-table')}
+                        >
+                          <span className="text-xs">{tr('সাপ্লায়ার টেবিল', 'Supplier Table')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={isSupplierExpanded ? 0 : -1}
+                          onClick={() => selectSection('product-table')}
+                          className={navBtnClass(section === 'product-table')}
+                        >
+                          <span className="text-xs">{tr('প্রোডাক্ট টেবিল', 'Product Table')}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* হিসাব ও রিপোর্ট collapsible */}
             <div className="relative">
@@ -4591,7 +4890,7 @@ export function AdminDashboard({
                   collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
                 } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
                   section === 'orders-manage' ||
-                  section === 'stock-movements' ||
+                  section === 'sale-entries' ||
                   section === 'total-expenses'
                     ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
                     : 'text-zinc-700 hover:bg-zinc-100'
@@ -4620,55 +4919,63 @@ export function AdminDashboard({
                 >
                   <div className="overflow-hidden">
                     <div className="pl-7 pr-1 py-1 space-y-1">
+                      {canAccessSection('orders-manage') && (
+                        <button
+                          type="button"
+                          tabIndex={isReportsExpanded ? 0 : -1}
+                          onClick={() => selectSection('orders-manage')}
+                          className={navBtnClass(section === 'orders-manage')}
+                        >
+                          <span className="text-xs">{tr('সকল অর্ডার স্ট্যাটাস', 'All Order Status')}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         tabIndex={isReportsExpanded ? 0 : -1}
-                        onClick={() => selectSection('orders-manage')}
-                        className={navBtnClass(section === 'orders-manage')}
+                        onClick={() => selectSection('sale-entries')}
+                        className={navBtnClass(section === 'sale-entries')}
                       >
-                        <span className="text-xs">{tr('সকল অর্ডার স্ট্যাটাস', 'All Order Status')}</span>
+                        <span className="text-xs">{tr('সকল বিক্রয় এন্ট্রি', 'All Sale Entries')}</span>
                       </button>
-                      <button
-                        type="button"
-                        tabIndex={isReportsExpanded ? 0 : -1}
-                        onClick={() => selectSection('stock-movements')}
-                        className={navBtnClass(section === 'stock-movements')}
-                      >
-                        <span className="text-xs">{tr('স্টক মুভমেন্ট লগ', 'Stock Movement Log')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isReportsExpanded ? 0 : -1}
-                        onClick={() => selectSection('total-expenses')}
-                        className={navBtnClass(section === 'total-expenses')}
-                      >
-                        <span className="text-xs">{tr('মোট খরচ', 'Total Expenses')}</span>
-                      </button>
+                      {canAccessSection('total-expenses') && (
+                        <button
+                          type="button"
+                          tabIndex={isReportsExpanded ? 0 : -1}
+                          onClick={() => selectSection('total-expenses')}
+                          className={navBtnClass(section === 'total-expenses')}
+                        >
+                          <span className="text-xs">{tr('মোট খরচ', 'Total Expenses')}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => selectSection('staff')}
-              title={collapsed ? tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management') : undefined}
-              className={navBtnClass(section === 'staff')}
-            >
-              <UserPlus className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management')}</span>}
-            </button>
+            {canAccessSection('staff') && (
+              <button
+                type="button"
+                onClick={() => selectSection('staff')}
+                title={collapsed ? tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management') : undefined}
+                className={navBtnClass(section === 'staff')}
+              >
+                <UserPlus className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management')}</span>}
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => selectSection('expenses')}
-              title={collapsed ? tr('দোকান খরচ', 'Shop Expenses') : undefined}
-              className={navBtnClass(section === 'expenses')}
-            >
-              <Wallet className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('দোকান খরচ', 'Shop Expenses')}</span>}
-            </button>
+            {canAccessSection('expenses') && (
+              <button
+                type="button"
+                onClick={() => selectSection('expenses')}
+                title={collapsed ? tr('দোকান খরচ', 'Shop Expenses') : undefined}
+                className={navBtnClass(section === 'expenses')}
+              >
+                <Wallet className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('দোকান খরচ', 'Shop Expenses')}</span>}
+              </button>
+            )}
 
             <button
               type="button"
@@ -4680,89 +4987,93 @@ export function AdminDashboard({
               {!collapsed && <span>{tr('ইনভয়েস সমূহ', 'Invoices')}</span>}
             </button>
 
-            {/* Customize Studio collapsible (Business Card + Invoice Studio) */}
-            <div className="relative">
-              <button
-                type="button"
-                title={collapsed ? tr('Customize Studio', 'Customize Studio') : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    setSidebarCollapsed(false);
-                    setOpenMenuGroup('customize-studio');
-                  } else if (openMenuGroup === 'customize-studio') {
-                    setOpenMenuGroup(null);
-                  } else {
-                    setOpenMenuGroup('customize-studio');
-                  }
-                }}
-                className={`w-full min-h-[44px] flex items-center ${
-                  collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-                } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
-                  section === 'business-card-studio' || section === 'invoice-studio'
-                    ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
-                    : 'text-zinc-700 hover:bg-zinc-100'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Palette className="w-4 h-4 shrink-0" />
-                  {!collapsed && <span>Customize Studio</span>}
-                </span>
-                {!collapsed && (
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                      isCustomizeStudioExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                )}
-              </button>
-              {!collapsed && (
-                <div
-                  aria-hidden={!isCustomizeStudioExpanded}
-                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
-                    isCustomizeStudioExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            {/* Customize Studio collapsible (Admin only) */}
+            {canAccessSection('invoice-studio') && (
+              <div className="relative">
+                <button
+                  type="button"
+                  title={collapsed ? tr('Customize Studio', 'Customize Studio') : undefined}
+                  onClick={() => {
+                    if (collapsed) {
+                      setSidebarCollapsed(false);
+                      setOpenMenuGroup('customize-studio');
+                    } else if (openMenuGroup === 'customize-studio') {
+                      setOpenMenuGroup(null);
+                    } else {
+                      setOpenMenuGroup('customize-studio');
+                    }
+                  }}
+                  className={`w-full min-h-[44px] flex items-center ${
+                    collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                  } py-2.5 text-sm font-medium rounded-xl cursor-pointer transition-colors ${
+                    section === 'business-card-studio' || section === 'invoice-studio'
+                      ? 'text-[#4F46E5] bg-[#EEF0FF]/70 font-semibold'
+                      : 'text-zinc-700 hover:bg-zinc-100'
                   }`}
                 >
-                  <div className="overflow-hidden">
-                    <div className="pl-7 pr-1 py-1 space-y-1">
-                      <button
-                        type="button"
-                        tabIndex={isCustomizeStudioExpanded ? 0 : -1}
-                        onClick={() => selectSection('business-card-studio')}
-                        className={navBtnClass(section === 'business-card-studio')}
-                      >
-                        <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-xs">
-                          {tr('Business Card', 'Business Card')}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        tabIndex={isCustomizeStudioExpanded ? 0 : -1}
-                        onClick={() => selectSection('invoice-studio')}
-                        className={navBtnClass(section === 'invoice-studio')}
-                      >
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-xs">
-                          {tr('Invoice Studio', 'Invoice Studio')}
-                        </span>
-                      </button>
+                  <span className="flex items-center gap-3">
+                    <Palette className="w-4 h-4 shrink-0" />
+                    {!collapsed && <span>Customize Studio</span>}
+                  </span>
+                  {!collapsed && (
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                        isCustomizeStudioExpanded ? 'rotate-90' : ''
+                      }`}
+                    />
+                  )}
+                </button>
+                {!collapsed && (
+                  <div
+                    aria-hidden={!isCustomizeStudioExpanded}
+                    className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                      isCustomizeStudioExpanded
+                        ? 'grid-rows-[1fr] opacity-100'
+                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="pl-7 pr-1 py-1 space-y-1">
+                        <button
+                          type="button"
+                          tabIndex={isCustomizeStudioExpanded ? 0 : -1}
+                          onClick={() => selectSection('business-card-studio')}
+                          className={navBtnClass(section === 'business-card-studio')}
+                        >
+                          <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                          <span className="text-xs">
+                            {tr('Business Card', 'Business Card')}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={isCustomizeStudioExpanded ? 0 : -1}
+                          onClick={() => selectSection('invoice-studio')}
+                          className={navBtnClass(section === 'invoice-studio')}
+                        >
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span className="text-xs">
+                            {tr('Invoice Studio', 'Invoice Studio')}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => selectSection('ledger')}
-              title={collapsed ? tr('লেজার বুক', 'General Ledger') : undefined}
-              className={navBtnClass(section === 'ledger')}
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('লেজার বুক', 'General Ledger')}</span>}
-            </button>
+            {canAccessSection('ledger') && (
+              <button
+                type="button"
+                onClick={() => selectSection('ledger')}
+                title={collapsed ? tr('লেজার বুক', 'General Ledger') : undefined}
+                className={navBtnClass(section === 'ledger')}
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('লেজার বুক', 'General Ledger')}</span>}
+              </button>
+            )}
 
             <button
               type="button"
@@ -4774,15 +5085,17 @@ export function AdminDashboard({
               {!collapsed && <span>{tr('প্রোফাইল', 'Profile')}</span>}
             </button>
 
-            <button
-              type="button"
-              onClick={() => selectSection('settings')}
-              title={collapsed ? tr('সেটিংস', 'Settings') : undefined}
-              className={navBtnClass(section === 'settings')}
-            >
-              <Settings className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{tr('সেটিংস', 'Settings')}</span>}
-            </button>
+            {canAccessSection('settings') && (
+              <button
+                type="button"
+                onClick={() => selectSection('settings')}
+                title={collapsed ? tr('সেটিংস', 'Settings') : undefined}
+                className={navBtnClass(section === 'settings')}
+              >
+                <Settings className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>{tr('সেটিংস', 'Settings')}</span>}
+              </button>
+            )}
           </nav>
         </div>
 
@@ -4894,7 +5207,7 @@ export function AdminDashboard({
         <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-zinc-200 px-3.5 h-14 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => selectSection('dashboard')}
+            onClick={() => selectSection(defaultLandingSection)}
             className="font-display font-bold text-lg text-[#4F46E5] tracking-tight truncate flex items-center gap-2 min-w-0 cursor-pointer"
           >
             {shopSettings.logoUrl && (
@@ -4908,7 +5221,7 @@ export function AdminDashboard({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            {(profile?.role === 'ADMIN' || profile?.role === 'STAFF') && (
+            {canManageAllOps && (
               <button
                 type="button"
                 onClick={() => setNotifModalOpen(true)}
@@ -4945,6 +5258,7 @@ export function AdminDashboard({
               {
                 ({
                   dashboard: tr('ড্যাশবোর্ড সারসংক্ষেপ', 'Dashboard Overview'),
+                  'event-calendar': tr('ইভেন্ট ও প্ল্যান ক্যালেন্ডার', 'Event & Plan Calendar'),
                   'add-product': tr('নতুন পণ্য যোগ করুন', 'Add Product'),
                   inventory: tr('ইনভেন্টরি লিস্ট', 'Inventory List'),
                   'shop-page': tr('শপ পেজ (Shop Page)', 'Shop Page'),
@@ -4961,7 +5275,7 @@ export function AdminDashboard({
                   'supplier-table': tr('সাপ্লায়ার টেবিল', 'Supplier Table'),
                   'product-table': tr('প্রোডাক্ট টেবিল', 'Product Table'),
                   'orders-manage': tr('সকল অর্ডার ম্যানেজমেন্ট', 'All Orders Management'),
-                  'stock-movements': tr('স্টক মুভমেন্ট', 'Stock Movements'),
+                  'sale-entries': tr('হিসাব ও রিপোর্ট / সকল বিক্রয় এন্ট্রি', 'Reports / All Sale Entries'),
                   'total-expenses': tr('হিসাব ও রিপোর্ট / মোট খরচ', 'Reports / Total Expenses'),
                   staff: tr('স্টাফ ও বেতন ব্যবস্থাপনা', 'Staff & Payroll'),
                   expenses: tr('দোকানের খরচ', 'Shop Expenses'),
@@ -5067,8 +5381,8 @@ export function AdminDashboard({
               <span>{formattedCurrentTime}</span>
             </button>
 
-            {/* Notification Bell Icon (Admin & Staff only) */}
-            {(profile?.role === 'ADMIN' || profile?.role === 'STAFF') && (
+            {/* Notification Bell Icon (Admin & Store Manager only) */}
+            {canManageAllOps && (
               <button
                 type="button"
                 onClick={() => setNotifModalOpen(true)}
@@ -5148,14 +5462,18 @@ export function AdminDashboard({
                   <button
                     type="button"
                     onClick={() => {
-                      selectSection('dashboard');
+                      selectSection(defaultLandingSection);
                       setProfileMenuOpen(false);
                     }}
                     className="w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900 rounded-xl transition-colors cursor-pointer text-left"
                   >
                     <span className="flex items-center gap-2.5">
                       <Shield className="w-3.5 h-3.5 text-[#4F46E5]" />
-                      <span>{tr('অ্যাডমিন প্যানেল', 'Admin Panel')}</span>
+                      <span>
+                        {isSalesman
+                          ? tr('বিক্রয় কাউন্টার', 'Sales Counter')
+                          : tr('অ্যাডমিন প্যানেল', 'Admin Panel')}
+                      </span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
                   </button>
@@ -5291,7 +5609,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 1. DASHBOARD OVERVIEW ================= */}
-          {section === 'dashboard' && (() => {
+          {section === 'dashboard' && canAccessSection('dashboard') && (() => {
             const totalModels = overview?.totalModels ?? products.length;
             const totalStockPairs = overview?.totalStockPairs ?? 0;
             const totalSales = overview?.totalSales ?? 0;
@@ -6262,7 +6580,7 @@ export function AdminDashboard({
           })()}
 
           {/* ================= 2. ADD PRODUCT ================= */}
-          {section === 'add-product' && isAddProductPageVisible && (
+          {section === 'add-product' && canAccessSection('add-product') && isAddProductPageVisible && (
             <div className="w-full space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -6757,105 +7075,122 @@ export function AdminDashboard({
                     placeholder={tr('মডেল বা SKU খুঁজুন...', 'Search model or SKU...')}
                     className="flex-1 sm:w-56 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs bg-white border border-zinc-200 rounded-xl"
                   />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      selectSection(
-                        isAddProductPageVisible ? 'add-product' : 'supplier-purchase'
-                      )
-                    }
-                    className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {tr('+ নতুন পণ্য', '+ New Product')}
-                  </button>
+                  {canManageAllOps && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectSection(
+                          isAddProductPageVisible ? 'add-product' : 'supplier-purchase'
+                        )
+                      }
+                      className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {tr('+ নতুন পণ্য', '+ New Product')}
+                    </button>
+                  )}
                 </div>
               </div>
 
               <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
                 {/* Mobile Cards */}
                 <div className="md:hidden divide-y divide-zinc-100">
-                  {filteredInventory.map((row) => (
-                    <div key={row.id} className="p-4 space-y-2.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-mono text-[11px] text-zinc-400">
-                            {formatDatePart(row.productCreatedAt)}
-                            {formatTimePart(row.productCreatedAt)
-                              ? ` · ${formatTimePart(row.productCreatedAt)}`
-                              : ''}
-                          </p>
-                          <p className="font-semibold text-sm text-zinc-900">
-                            {row.productTitle}
-                          </p>
-                          <p className="text-xs text-zinc-500">
-                            {row.gender} · {row.category} · {row.color}
-                            {row.supplierName
-                              ? ` · ${tr('সাপ্লায়ার', 'Supplier')}: ${row.supplierName}`
-                              : ''}
-                          </p>
-                          <p className="font-mono text-xs text-zinc-500 mt-0.5">
-                            {row.sku} · {tr('বিক্রয়', 'Sold')}:{' '}
-                            <span className="font-semibold text-zinc-700">
-                              {row.soldQty ?? 0} {tr('জোড়া', 'pairs')}
+                  {filteredInventory.map((row) => {
+                    const canDeleteZeroStockRow =
+                      canDelete &&
+                      row.stockQty === 0 &&
+                      row.reservedQty === 0 &&
+                      (row.quotationQty || 0) === 0;
+                    return (
+                      <div key={row.id} className="p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] text-zinc-400">
+                              {formatDatePart(row.productCreatedAt)}
+                              {formatTimePart(row.productCreatedAt)
+                                ? ` · ${formatTimePart(row.productCreatedAt)}`
+                                : ''}
+                            </p>
+                            <p className="font-semibold text-sm text-zinc-900">
+                              {row.productTitle}
+                            </p>
+                            <p className="text-xs text-zinc-500">
+                              {row.gender} · {row.category} · {row.color}
+                              {row.supplierName
+                                ? ` · ${tr('সাপ্লায়ার', 'Supplier')}: ${row.supplierName}`
+                                : ''}
+                            </p>
+                            <p className="font-mono text-xs text-zinc-500 mt-0.5">
+                              {row.sku} · {tr('বিক্রয়', 'Sold')}:{' '}
+                              <span className="font-semibold text-zinc-700">
+                                {row.soldQty ?? 0} {tr('জোড়া', 'pairs')}
+                              </span>
+                              {(row.quotationQty || 0) > 0 && (
+                                <>
+                                  {' '}
+                                  · {tr('কোটেশন স্টক', 'Quotation')}:{' '}
+                                  <span className="font-semibold text-amber-600">
+                                    {row.quotationQty}
+                                  </span>
+                                </>
+                              )}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span
+                              className={`font-mono text-sm font-bold block ${
+                                row.isLowStock ? 'text-rose-600' : 'text-emerald-700'
+                              }`}
+                            >
+                              {row.availableQty} {tr('জোড়া', 'pairs')}
                             </span>
-                            {(row.quotationQty || 0) > 0 && (
+                            {(row.damagedQty || 0) > 0 && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-rose-700 bg-rose-50 rounded">
+                                {tr('ড্যামেজ:', 'Damaged:')} {row.damagedQty}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <div className="text-xs font-mono text-zinc-600">
+                            {canSeeCostPrice && (
                               <>
-                                {' '}
-                                · {tr('কোটেশন স্টক', 'Quotation')}:{' '}
-                                <span className="font-semibold text-amber-600">
-                                  {row.quotationQty}
-                                </span>
+                                {tr('ক্রয়', 'Cost')} {formatBDT(row.costPrice || 0)} ·{' '}
                               </>
                             )}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <span
-                            className={`font-mono text-sm font-bold block ${
-                              row.isLowStock ? 'text-rose-600' : 'text-emerald-700'
-                            }`}
-                          >
-                            {row.availableQty} {tr('জোড়া', 'pairs')}
-                          </span>
-                          {(row.damagedQty || 0) > 0 && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-rose-700 bg-rose-50 rounded">
-                              {tr('ড্যামেজ:', 'Damaged:')} {row.damagedQty}
-                            </span>
+                            {tr('খুচরা', 'Retail')} {formatBDT(row.retailPrice)} ·{' '}
+                            {tr('পাইকারি', 'Wholesale')} {formatBDT(row.wholesalePrice)}
+                          </div>
+                          {canManageAllOps && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdjustRow(row);
+                                  setAdjustDelta(20);
+                                }}
+                                title={tr('স্টক আপডেট করুন', 'Update Stock')}
+                                aria-label={tr('স্টক আপডেট করুন', 'Update Stock')}
+                                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer transition-colors"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              {canDeleteZeroStockRow && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteInventoryTarget(row)}
+                                  title={tr('পণ্য ডিলিট করুন', 'Delete Product')}
+                                  aria-label={tr('পণ্য ডিলিট করুন', 'Delete Product')}
+                                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <div className="text-xs font-mono text-zinc-600">
-                          {tr('ক্রয়', 'Cost')} {formatBDT(row.costPrice || 0)} ·{' '}
-                          {tr('খুচরা', 'Retail')} {formatBDT(row.retailPrice)} ·{' '}
-                          {tr('পাইকারি', 'Wholesale')} {formatBDT(row.wholesalePrice)}
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustRow(row);
-                              setAdjustDelta(20);
-                            }}
-                            title={tr('স্টক আপডেট করুন', 'Update Stock')}
-                            aria-label={tr('স্টক আপডেট করুন', 'Update Stock')}
-                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer transition-colors"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteInventoryTarget(row)}
-                            title={tr('পণ্য ডিলিট করুন', 'Delete Product')}
-                            aria-label={tr('পণ্য ডিলিট করুন', 'Delete Product')}
-                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Desktop Table */}
@@ -6868,9 +7203,11 @@ export function AdminDashboard({
                         </th>
                         <th className="py-3 px-4 font-medium">{tr('পণ্য', 'Product')}</th>
                         <th className="py-3 px-4 font-medium">SKU</th>
-                        <th className="py-3 px-4 font-medium text-right">
-                          {tr('ক্রয় (৳)', 'Cost (৳)')}
-                        </th>
+                        {canSeeCostPrice && (
+                          <th className="py-3 px-4 font-medium text-right">
+                            {tr('ক্রয় (৳)', 'Cost (৳)')}
+                          </th>
+                        )}
                         <th className="py-3 px-4 font-medium text-right">
                           {tr('খুচরা (৳)', 'Retail (৳)')}
                         </th>
@@ -6892,100 +7229,115 @@ export function AdminDashboard({
                         <th className="py-3 px-4 font-medium text-right">
                           {tr('বিক্রয়যোগ্য', 'Available')}
                         </th>
-                        <th className="py-3 px-4 font-medium text-right">
-                          {tr('অ্যাকশন', 'Action')}
-                        </th>
+                        {canManageAllOps && (
+                          <th className="py-3 px-4 font-medium text-right">
+                            {tr('অ্যাকশন', 'Action')}
+                          </th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-100">
-                      {filteredInventory.map((row) => (
-                        <tr key={row.id} className="hover:bg-zinc-50">
-                          <td className="py-3 px-4 text-xs text-zinc-700 whitespace-nowrap font-mono">
-                            <span>{formatDatePart(row.productCreatedAt)}</span>
-                            {formatTimePart(row.productCreatedAt) && (
-                              <span className="block text-[11px] text-zinc-400">
-                                {formatTimePart(row.productCreatedAt)}
-                              </span>
+                      {filteredInventory.map((row) => {
+                        const canDeleteZeroStockRow =
+                          canDelete &&
+                          row.stockQty === 0 &&
+                          row.reservedQty === 0 &&
+                          (row.quotationQty || 0) === 0;
+                        return (
+                          <tr key={row.id} className="hover:bg-zinc-50">
+                            <td className="py-3 px-4 text-xs text-zinc-700 whitespace-nowrap font-mono">
+                              <span>{formatDatePart(row.productCreatedAt)}</span>
+                              {formatTimePart(row.productCreatedAt) && (
+                                <span className="block text-[11px] text-zinc-400">
+                                  {formatTimePart(row.productCreatedAt)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-medium text-zinc-900">
+                                {row.productTitle}
+                              </p>
+                              <p className="text-xs text-zinc-500">
+                                {row.gender} · {row.category} · {row.color}
+                                {row.supplierName ? ` · ${row.supplierName}` : ''}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4 font-mono text-xs text-zinc-600">
+                              {row.sku}
+                            </td>
+                            {canSeeCostPrice && (
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-600">
+                                {formatBDT(row.costPrice || 0)}
+                              </td>
                             )}
-                          </td>
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-zinc-900">
-                              {row.productTitle}
-                            </p>
-                            <p className="text-xs text-zinc-500">
-                              {row.gender} · {row.category} · {row.color}
-                              {row.supplierName ? ` · ${row.supplierName}` : ''}
-                            </p>
-                          </td>
-                          <td className="py-3 px-4 font-mono text-xs text-zinc-600">
-                            {row.sku}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-600">
-                            {formatBDT(row.costPrice || 0)}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums">
-                            {formatBDT(row.retailPrice)}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-600">
-                            {formatBDT(row.wholesalePrice)}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#4F46E5]">
-                            {row.soldQty ?? 0}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums">
-                            <span>{row.stockQty}</span>
-                            {(row.damagedQty || 0) > 0 && (
-                              <span className="block text-[10px] font-semibold text-rose-600">
-                                {tr('ড্যামেজ:', 'Damaged:')} {row.damagedQty}
-                              </span>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums">
+                              {formatBDT(row.retailPrice)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-600">
+                              {formatBDT(row.wholesalePrice)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#4F46E5]">
+                              {row.soldQty ?? 0}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums">
+                              <span>{row.stockQty}</span>
+                              {(row.damagedQty || 0) > 0 && (
+                                <span className="block text-[10px] font-semibold text-rose-600">
+                                  {tr('ড্যামেজ:', 'Damaged:')} {row.damagedQty}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-500">
+                              {row.reservedQty}
+                            </td>
+                            <td
+                              className={`py-3 px-4 text-right font-mono tabular-nums ${
+                                (row.quotationQty || 0) > 0
+                                  ? 'font-bold text-amber-600'
+                                  : 'text-zinc-400'
+                              }`}
+                            >
+                              {row.quotationQty ?? 0}
+                            </td>
+                            <td
+                              className={`py-3 px-4 text-right font-mono tabular-nums font-bold ${
+                                row.isLowStock ? 'text-rose-600' : 'text-emerald-700'
+                              }`}
+                            >
+                              {row.availableQty}
+                            </td>
+                            {canManageAllOps && (
+                              <td className="py-3 px-4 text-right">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAdjustRow(row);
+                                      setAdjustDelta(20);
+                                    }}
+                                    title={tr('স্টক আপডেট করুন', 'Update Stock')}
+                                    aria-label={tr('স্টক আপডেট করুন', 'Update Stock')}
+                                    className="w-9 h-9 inline-flex items-center justify-center text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer transition-colors"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </button>
+                                  {canDeleteZeroStockRow && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteInventoryTarget(row)}
+                                      title={tr('পণ্য ডিলিট করুন', 'Delete Product')}
+                                      aria-label={tr('পণ্য ডিলিট করুন', 'Delete Product')}
+                                      className="w-9 h-9 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition-colors"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
                             )}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-500">
-                            {row.reservedQty}
-                          </td>
-                          <td
-                            className={`py-3 px-4 text-right font-mono tabular-nums ${
-                              (row.quotationQty || 0) > 0
-                                ? 'font-bold text-amber-600'
-                                : 'text-zinc-400'
-                            }`}
-                          >
-                            {row.quotationQty ?? 0}
-                          </td>
-                          <td
-                            className={`py-3 px-4 text-right font-mono tabular-nums font-bold ${
-                              row.isLowStock ? 'text-rose-600' : 'text-emerald-700'
-                            }`}
-                          >
-                            {row.availableQty}
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAdjustRow(row);
-                                  setAdjustDelta(20);
-                                }}
-                                title={tr('স্টক আপডেট করুন', 'Update Stock')}
-                                aria-label={tr('স্টক আপডেট করুন', 'Update Stock')}
-                                className="w-9 h-9 inline-flex items-center justify-center text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer transition-colors"
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteInventoryTarget(row)}
-                                title={tr('পণ্য ডিলিট করুন', 'Delete Product')}
-                                aria-label={tr('পণ্য ডিলিট করুন', 'Delete Product')}
-                                className="w-9 h-9 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition-colors"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -6994,7 +7346,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 3B. WEBSITE SHOP PAGE STOCK ALLOCATION ================= */}
-          {section === 'shop-page' && (
+          {section === 'shop-page' && canAccessSection('shop-page') && (
             <div className="space-y-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
@@ -9607,7 +9959,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 5B-2. WHOLESALE ORDER (WEBSITE WHOLESALE ORDERS & PARTNER APPLICATIONS) ================= */}
-          {section === 'wholesale-order' && isWholesaleOrderPageVisible && (
+          {section === 'wholesale-order' && canAccessSection('wholesale-order') && isWholesaleOrderPageVisible && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -9690,6 +10042,7 @@ export function AdminDashboard({
           {section === 'quotation-list' && (
             <QuotationListSection
               quotations={quotations}
+              canDelete={canDelete}
               onNewQuotation={() => {
                 setEditingQuotation(null);
                 selectSection('make-quotation');
@@ -9717,7 +10070,7 @@ export function AdminDashboard({
 
 
           {/* ================= 5B. WHOLESALE TABLE (WHOLESALER SUMMARY & HISTORY) ================= */}
-          {section === 'wholesale-table' && (
+          {section === 'wholesale-table' && canAccessSection('wholesale-table') && (
             <div className="space-y-6">
               {selectedWholesalerDetail ? (
                 <>
@@ -10541,7 +10894,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 7. ORDERS MANAGEMENT ================= */}
-          {section === 'orders-manage' && (
+          {section === 'orders-manage' && canAccessSection('orders-manage') && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
@@ -10866,30 +11219,106 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* ================= 8. STOCK MOVEMENTS LOG ================= */}
-          {section === 'stock-movements' && (
+          {/* ================= 8. ALL SALE ENTRIES (SINGLE + WHOLESALE) ================= */}
+          {section === 'sale-entries' && canAccessSection('sale-entries') && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                  {tr('স্টক মুভমেন্ট লগ (Stock Audit Trail)', 'Stock Movements Log (Audit Trail)')}
-                </h1>
-                <div className="flex flex-wrap items-center gap-3">
+                <div>
+                  <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
+                    {tr('সকল বিক্রয় এন্ট্রি (All Sale Entries)', 'All Sale Entries (Single & Wholesale)')}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
+                    {tr(
+                      'সিঙ্গেল সেল ও হোলসেল সেল থেকে হওয়া সকল বিক্রয় এন্ট্রি একসাথে দেখুন এবং মেমো প্রিন্ট বা ডাউনলোড করুন।',
+                      'Unified log of every Single Sale and Wholesale Sale entry with quick memo access.'
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectSection('single-sale')}
+                    className="min-h-[38px] px-3.5 py-2 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-xl cursor-pointer transition-colors"
+                  >
+                    {tr('+ সিঙ্গেল সেল', '+ Single Sale')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('wholesale-sale')}
+                    className="min-h-[38px] px-3.5 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors"
+                  >
+                    {tr('+ হোলসেল সেল', '+ Wholesale Sale')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 text-center space-y-1">
+                  <p className="text-xs text-zinc-500">{tr('মোট বিক্রয় এন্ট্রি', 'Total Sale Entries')}</p>
+                  <p className="font-mono text-xl sm:text-2xl font-bold text-[#4F46E5] tabular-nums">
+                    {combinedSaleEntriesStats.totalCount}
+                  </p>
+                </div>
+                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 text-center space-y-1">
+                  <p className="text-xs text-zinc-500">{tr('সিঙ্গেল সেল', 'Single Sales')}</p>
+                  <p className="font-mono text-xl sm:text-2xl font-bold text-sky-700 tabular-nums">
+                    {combinedSaleEntriesStats.singleCount}
+                  </p>
+                </div>
+                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 text-center space-y-1">
+                  <p className="text-xs text-zinc-500">{tr('হোলসেল সেল', 'Wholesale Sales')}</p>
+                  <p className="font-mono text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums">
+                    {combinedSaleEntriesStats.wholesaleCount}
+                  </p>
+                </div>
+                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 text-center space-y-1">
+                  <p className="text-xs text-zinc-500">{tr('সর্বমোট বিক্রয় মূল্য', 'Total Sales Value')}</p>
+                  <p className="font-mono text-xl sm:text-2xl font-bold text-zinc-900 tabular-nums">
+                    {formatBDT(combinedSaleEntriesStats.totalAmount)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+                <div className="p-4 sm:p-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: 'ALL', label: tr('সকল বিক্রয়', 'All Sales') },
+                        { key: 'RETAIL', label: tr('সিঙ্গেল সেল', 'Single Sale') },
+                        { key: 'WHOLESALE', label: tr('হোলসেল সেল', 'Wholesale Sale') },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setSaleEntriesTypeFilter(tab.key)}
+                        className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-xl border cursor-pointer transition-colors ${
+                          saleEntriesTypeFilter === tab.key
+                            ? 'bg-[#4F46E5] text-white border-[#4F46E5]'
+                            : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
-                      value={stockMovementsSearch}
-                      onChange={(e) => setStockMovementsSearch(e.target.value)}
+                      value={saleEntriesSearch}
+                      onChange={(e) => setSaleEntriesSearch(e.target.value)}
                       placeholder={tr(
-                        'পণ্য, ধরন, রেফারেন্স বা নোট খুঁজুন...',
-                        'Search product, type, reference, or note...'
+                        'গ্রাহক, মোবাইল, মেমো নং বা পণ্য খুঁজুন...',
+                        'Search customer, phone, memo no, or product...'
                       )}
-                      className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                      className="w-full min-h-[42px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
                     />
-                    {stockMovementsSearch && (
+                    {saleEntriesSearch && (
                       <button
                         type="button"
-                        onClick={() => setStockMovementsSearch('')}
+                        onClick={() => setSaleEntriesSearch('')}
                         aria-label={tr('খোঁজ মুছুন', 'Clear search')}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
                       >
@@ -10897,125 +11326,157 @@ export function AdminDashboard({
                       </button>
                     )}
                   </div>
-                  <span className="text-xs text-zinc-500">
-                    {tr('মোট:', 'Entries:')}{' '}
-                    <strong className="font-mono text-[#4F46E5]">
-                      {filteredStockMovements.length}
-                    </strong>
-                  </span>
                 </div>
-              </div>
-              <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+
                 {/* Mobile Cards */}
                 <div className="md:hidden divide-y divide-zinc-100">
-                  {filteredStockMovements.length === 0 ? (
+                  {combinedSaleEntries.length === 0 ? (
                     <div className="py-10 text-center text-xs text-zinc-500">
-                      {tr('খোঁজার সাথে কোনো স্টক মুভমেন্ট পাওয়া যায়নি।', 'No matching stock movements found.')}
+                      {tr('কোনো বিক্রয় এন্ট্রি পাওয়া যায়নি।', 'No sale entries found.')}
                     </div>
                   ) : (
-                    filteredStockMovements.map((m) => (
-                      <div key={m.id} className="p-4 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-semibold text-zinc-900">
-                            #{m.variantId} · {m.type}
-                          </span>
-                          <span
-                            className={`font-mono text-sm font-bold tabular-nums ${
-                              m.type === 'DAMAGE_RETURN'
-                                ? 'text-amber-600'
-                                : m.quantity >= 0
-                                ? 'text-emerald-700'
-                                : 'text-rose-600'
-                            }`}
-                          >
-                            {m.type === 'DAMAGE_RETURN'
-                              ? `${m.quantity} (DMG)`
-                              : m.quantity > 0
-                              ? `+${m.quantity}`
-                              : m.quantity}
-                          </span>
+                    combinedSaleEntries.map((o) => {
+                      const totalPairs = o.items.reduce((s, it) => s + it.quantity, 0);
+                      const refNo = o.memo?.memoNumber || o.orderNumber;
+                      return (
+                        <div key={o.id} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`px-2 py-0.5 text-[10px] font-semibold rounded-md ${
+                                    o.orderType === 'WHOLESALE'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-sky-50 text-sky-700 border border-sky-200'
+                                  }`}
+                                >
+                                  {o.orderType === 'WHOLESALE'
+                                    ? tr('হোলসেল', 'Wholesale')
+                                    : tr('সিঙ্গেল', 'Single')}
+                                </span>
+                                <span className="font-mono text-xs font-semibold text-zinc-700">
+                                  {refNo}
+                                </span>
+                              </div>
+                              <p className="font-semibold text-sm text-zinc-900 mt-1 truncate">
+                                {o.customerName}
+                              </p>
+                              <p className="font-mono text-xs text-zinc-500">
+                                {o.customerPhone} · {totalPairs} {tr('জোড়া', 'pairs')}
+                              </p>
+                              <p className="text-[11px] font-mono text-zinc-400">
+                                {formatDatePart(o.createdAt)} · {formatTimePart(o.createdAt)}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="font-mono text-sm font-bold text-[#4F46E5]">
+                                {formatBDT(o.totalAmount)}
+                              </p>
+                              {o.dueAmount > 0 && (
+                                <p className="text-[11px] font-mono text-rose-600">
+                                  {tr('বকেয়া:', 'Due:')} {formatBDT(o.dueAmount)}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setActiveMemo(o.memo || buildFallbackOrderMemo(o))}
+                              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer transition-colors"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              {tr('মেমো', 'Memo')}
+                            </button>
+                          </div>
                         </div>
-                        <p className="text-xs text-zinc-600">{m.note || m.reference}</p>
-                        <p className="text-[11px] text-zinc-400">
-                          {new Date(m.createdAt).toLocaleString()}
-                        </p>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
 
+                {/* Desktop Table */}
                 <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
                         <th className="py-3 px-4 font-medium">{tr('তারিখ ও সময়', 'Date & Time')}</th>
-                        <th className="py-3 px-4 font-medium">{tr('ভ্যারিয়েন্ট', 'Variant')}</th>
+                        <th className="py-3 px-4 font-medium">{tr('মেমো / অর্ডার নং', 'Memo / Order No')}</th>
                         <th className="py-3 px-4 font-medium">{tr('ধরন', 'Type')}</th>
-                        <th className="py-3 px-4 font-medium text-right">{tr('পরিমাণ', 'Qty')}</th>
-                        <th className="py-3 px-4 font-medium">{tr('রেফারেন্স', 'Reference')}</th>
-                        <th className="py-3 px-4 font-medium">{tr('নোট', 'Note')}</th>
+                        <th className="py-3 px-4 font-medium">{tr('গ্রাহক / পার্টনার', 'Customer')}</th>
+                        <th className="py-3 px-4 font-medium text-right">{tr('জোড়া', 'Pairs')}</th>
+                        <th className="py-3 px-4 font-medium text-right">{tr('মোট বিল (৳)', 'Total Bill (৳)')}</th>
+                        <th className="py-3 px-4 font-medium text-right">{tr('পরিশোধ (৳)', 'Paid (৳)')}</th>
+                        <th className="py-3 px-4 font-medium text-right">{tr('বকেয়া (৳)', 'Due (৳)')}</th>
+                        <th className="py-3 px-4 font-medium text-right">{tr('অ্যাকশন', 'Action')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-100">
-                      {filteredStockMovements.length === 0 ? (
+                      {combinedSaleEntries.length === 0 ? (
                         <tr>
-                          <td
-                            colSpan={6}
-                            className="py-10 text-center text-xs text-zinc-500"
-                          >
-                            {tr('খোঁজার সাথে কোনো স্টক মুভমেন্ট পাওয়া যায়নি।', 'No matching stock movements found.')}
+                          <td colSpan={9} className="py-10 text-center text-xs text-zinc-500">
+                            {tr('কোনো বিক্রয় এন্ট্রি পাওয়া যায়নি।', 'No sale entries found.')}
                           </td>
                         </tr>
                       ) : (
-                        filteredStockMovements.map((m) => (
-                          <tr key={m.id}>
-                            <td className="py-2.5 px-4 text-zinc-500 text-xs">
-                              {new Date(m.createdAt).toLocaleString()}
-                            </td>
-                            <td className="py-2.5 px-4 font-mono text-xs">
-                              #{m.variantId}
-                              {inventoryById.get(m.variantId)?.productTitle && (
-                                <span className="block font-sans text-[11px] text-zinc-500">
-                                  {inventoryById.get(m.variantId)?.productTitle}
+                        combinedSaleEntries.map((o) => {
+                          const totalPairs = o.items.reduce((s, it) => s + it.quantity, 0);
+                          const refNo = o.memo?.memoNumber || o.orderNumber;
+                          return (
+                            <tr key={o.id} className="hover:bg-zinc-50">
+                              <td className="py-3 px-4 text-xs text-zinc-700 whitespace-nowrap font-mono">
+                                <span>{formatDatePart(o.createdAt)}</span>
+                                {formatTimePart(o.createdAt) && (
+                                  <span className="block text-[11px] text-zinc-400">
+                                    {formatTimePart(o.createdAt)}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 font-mono text-xs font-semibold text-zinc-800">
+                                {refNo}
+                              </td>
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`inline-block px-2 py-0.5 text-[11px] font-semibold rounded-md ${
+                                    o.orderType === 'WHOLESALE'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-sky-50 text-sky-700 border border-sky-200'
+                                  }`}
+                                >
+                                  {o.orderType === 'WHOLESALE'
+                                    ? tr('হোলসেল সেল', 'Wholesale')
+                                    : tr('সিঙ্গেল সেল', 'Single')}
                                 </span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-4 font-mono text-xs font-semibold">
-                              <span
-                                className={`px-2 py-0.5 rounded ${
-                                  m.type === 'RETURN_IN'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : m.type === 'DAMAGE_RETURN'
-                                    ? 'bg-rose-50 text-rose-700'
-                                    : ''
-                                }`}
-                              >
-                                {m.type}
-                              </span>
-                            </td>
-                            <td
-                              className={`py-2.5 px-4 text-right font-mono tabular-nums font-bold ${
-                                m.type === 'DAMAGE_RETURN'
-                                  ? 'text-amber-600'
-                                  : m.quantity >= 0
-                                  ? 'text-emerald-700'
-                                  : 'text-rose-600'
-                              }`}
-                            >
-                              {m.type === 'DAMAGE_RETURN'
-                                ? `${m.quantity} (DMG)`
-                                : m.quantity > 0
-                                ? `+${m.quantity}`
-                                : m.quantity}
-                            </td>
-                            <td className="py-2.5 px-4 font-mono text-xs">
-                              {m.reference}
-                            </td>
-                            <td className="py-2.5 px-4 text-xs text-zinc-600">
-                              {m.note}
-                            </td>
-                          </tr>
-                        ))
+                              </td>
+                              <td className="py-3 px-4">
+                                <p className="font-medium text-zinc-900">{o.customerName}</p>
+                                <p className="font-mono text-xs text-zinc-500">{o.customerPhone}</p>
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-700">
+                                {totalPairs}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-[#4F46E5]">
+                                {formatBDT(o.totalAmount)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
+                                {formatBDT(o.paidAmount)}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-600">
+                                {o.dueAmount > 0 ? formatBDT(o.dueAmount) : '—'}
+                              </td>
+                              <td className="py-3 px-4 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveMemo(o.memo || buildFallbackOrderMemo(o))}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer transition-colors"
+                                >
+                                  <FileText className="w-3.5 h-3.5" />
+                                  {tr('মেমো', 'Memo')}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -11025,7 +11486,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 8B. TOTAL EXPENSES REPORT TABLE (মোট খরচ) ================= */}
-          {section === 'total-expenses' && (
+          {section === 'total-expenses' && canAccessSection('total-expenses') && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -11221,7 +11682,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 9. DAILY SHOP EXPENSES (দোকান খরচ) ================= */}
-          {section === 'expenses' && (
+          {section === 'expenses' && canAccessSection('expenses') && (
             <div className="space-y-6">
               <h1 className="font-display text-2xl font-bold text-zinc-900">
                 {tr('দোকানের খরচ ও অন্যান্য বিবিধ হিসাব (Daily Shop Expenses)', 'Daily Shop Expenses & Miscellaneous')}
@@ -11436,17 +11897,19 @@ export function AdminDashboard({
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
                   {tr('ইনভয়েস হিস্ট্রি (Invoice History)', 'Invoice History')}
                 </h1>
-                <button
-                  type="button"
-                  onClick={() => selectSection('invoice-studio')}
-                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{tr('ইনভয়েস স্টুডিও (ডিজাইন)', 'Invoice Studio')}</span>
-                </button>
+                {canAccessSection('invoice-studio') && (
+                  <button
+                    type="button"
+                    onClick={() => selectSection('invoice-studio')}
+                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{tr('ইনভয়েস স্টুডিও (ডিজাইন)', 'Invoice Studio')}</span>
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className={`grid grid-cols-1 ${canManageAllOps ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
                 <div className="bg-white border border-zinc-200 border-b-2 border-b-[#4F46E5] rounded-2xl p-5 text-center space-y-1">
                   <p className="text-xs text-zinc-500">{tr('মোট ইনভয়েস', 'Total Invoices')}</p>
                   <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
@@ -11456,15 +11919,22 @@ export function AdminDashboard({
                 <div className="bg-white border border-zinc-200 border-b-2 border-b-emerald-600 rounded-2xl p-5 text-center space-y-1">
                   <p className="text-xs text-zinc-500">{tr('বিক্রিত জুতার পরিমাণ', 'Total Pairs Sold')}</p>
                   <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
-                    {overview?.totalPairsSold ?? 0} {tr('জোড়া', 'pairs')}
+                    {overview?.totalPairsSold ??
+                      completedInvoices.reduce(
+                        (s, o) => s + o.items.reduce((p, it) => p + it.quantity, 0),
+                        0
+                      )}{' '}
+                    {tr('জোড়া', 'pairs')}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 border-b-2 border-b-[#4F46E5] rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('সর্বমোট ক্যাশ কালেকশন', 'Total Cash Collection')}</p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
-                    {formatBDT(overview?.totalCashCollection ?? 0)}
-                  </p>
-                </div>
+                {canManageAllOps && (
+                  <div className="bg-white border border-zinc-200 border-b-2 border-b-[#4F46E5] rounded-2xl p-5 text-center space-y-1">
+                    <p className="text-xs text-zinc-500">{tr('সর্বমোট ক্যাশ কালেকশন', 'Total Cash Collection')}</p>
+                    <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
+                      {formatBDT(overview?.totalCashCollection ?? 0)}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-5">
@@ -11624,7 +12094,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 11. GENERAL LEDGER (লেজার বুক) ================= */}
-          {section === 'ledger' && (
+          {section === 'ledger' && canAccessSection('ledger') && (
             <div className="space-y-6">
               <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
                 {tr('লেজার বুক (General Ledger)', 'General Ledger')}
@@ -11775,14 +12245,17 @@ export function AdminDashboard({
           )}
 
           {/* ================= 11B. STAFF MANAGEMENT (স্টাফ ম্যানেজমেন্ট) ================= */}
-          {section === 'staff' && (
+          {section === 'staff' && canAccessSection('staff') && (
             <div className="space-y-6">
               <div>
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
                   {tr('স্টাফ ম্যানেজমেন্ট (Staff Management)', 'Staff Management')}
                 </h1>
                 <p className="text-xs sm:text-sm text-zinc-500 mt-1">
-                  {tr('দোকানের সেলসম্যান, ক্যাশিয়ার ও ডেলিভারি স্টাফ যোগ করুন এবং বেতন ও স্ট্যাটাস পরিচালনা করুন।', 'Add store salesmen, cashiers, and delivery staff and manage salaries & status.')}
+                  {tr(
+                    'অ্যাডমিন, স্টোর ম্যানেজার ও সেলসম্যান যোগ করুন এবং বেতন ও ড্যাশবোর্ড অ্যাক্সেস পরিচালনা করুন।',
+                    'Add Admins, Store Managers, and Salesmen and manage salaries & dashboard access.'
+                  )}
                 </p>
               </div>
 
@@ -11819,7 +12292,7 @@ export function AdminDashboard({
                       {tr('নতুন স্টাফ যোগ করুন', 'Add New Staff Member')}
                     </h2>
                     <p className="text-xs text-zinc-500 mt-0.5">
-                      {tr('সঠিক নাম, মোবাইল নম্বর ও পদবি দিয়ে তালিকাভুক্ত করুন।', 'Enter full name, mobile number, and designation.')}
+                      {tr('সঠিক নাম, মোবাইল নম্বর ও রোল (Admin / Store Manager / Salesman) নির্বাচন করুন।', 'Enter full name, mobile number, and select a role.')}
                     </p>
                   </div>
 
@@ -11854,7 +12327,7 @@ export function AdminDashboard({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-zinc-700 mb-1">
-                        {tr('পদবি / রোল', 'Designation / Role')}
+                        {tr('পদবি / রোল', 'Role / Designation')}
                       </label>
                       <select
                         value={staffDesignation}
@@ -11863,7 +12336,7 @@ export function AdminDashboard({
                       >
                         {STAFF_DESIGNATIONS.map((role) => (
                           <option key={role.value} value={role.value}>
-                            {tr(role.value, role.en)}
+                            {tr(`${role.value} (${role.en})`, role.en)}
                           </option>
                         ))}
                       </select>
@@ -11900,13 +12373,13 @@ export function AdminDashboard({
 
                     <div>
                       <label className="block text-xs font-medium text-zinc-700 mb-1">
-                        {tr('ইমেইল (ঐচ্ছিক)', 'Email (Optional)')}
+                        {tr('ইমেইল (ড্যাশবোর্ড অ্যাক্সেস দিতে প্রয়োজন)', 'Email (Required for Dashboard Access)')}
                       </label>
                       <input
                         type="email"
                         value={staffEmail}
                         onChange={(e) => setStaffEmail(e.target.value)}
-                        placeholder="staff@lmshoes.com"
+                        placeholder="staff@gmail.com"
                         className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
                       />
                     </div>
@@ -11924,6 +12397,24 @@ export function AdminDashboard({
                       className="w-full px-3.5 py-2 text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
                     />
                   </div>
+
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-indigo-100 bg-indigo-50/60 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={staffGrantAdminOnCreate}
+                      onChange={(e) => setStaffGrantAdminOnCreate(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded border-zinc-300 text-[#4F46E5] focus:ring-[#4F46E5]"
+                    />
+                    <span className="text-xs text-zinc-700 leading-snug">
+                      <span className="font-semibold text-zinc-900 block">
+                        {tr('সাথে সাথে ড্যাশবোর্ড অ্যাক্সেস দিন', 'Grant Dashboard Access Immediately')}
+                      </span>
+                      {tr(
+                        'নির্বাচিত পদবি (Admin / Store Manager / Salesman) অনুযায়ী এই ইমেইলে অ্যাক্সেস চালু হবে।',
+                        'Grants dashboard access matching the selected role (Admin, Store Manager, or Salesman).'
+                      )}
+                    </span>
+                  </label>
 
                   <button
                     type="submit"
@@ -11967,6 +12458,17 @@ export function AdminDashboard({
                     ) : (
                       filteredStaff.map((staff) => {
                         const roleMeta = STAFF_DESIGNATIONS.find((r) => r.value === staff.designation);
+                        const staffEmailClean = (staff.email || '').trim().toLowerCase();
+                        const linkedUser = staffEmailClean
+                          ? usersList.find((u) => u.email.trim().toLowerCase() === staffEmailClean)
+                          : undefined;
+                        const hasDashboardAccess = Boolean(
+                          linkedUser &&
+                            (linkedUser.role === 'ADMIN' ||
+                              linkedUser.role === 'STORE_MANAGER' ||
+                              linkedUser.role === 'SALESMAN')
+                        );
+                        const isSelfUser = Boolean(linkedUser && profile?.id === linkedUser.id);
                         return (
                           <div key={staff.id} className="p-4 space-y-3">
                             <div className="flex items-start justify-between gap-3">
@@ -11978,15 +12480,23 @@ export function AdminDashboard({
                                   {roleMeta ? tr(roleMeta.value, roleMeta.en) : staff.designation}
                                 </p>
                               </div>
-                              <span
-                                className={`shrink-0 px-2.5 py-1 text-[11px] font-semibold rounded-lg border ${
-                                  staff.status === 'ACTIVE'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : 'bg-zinc-100 text-zinc-600 border-zinc-200'
-                                }`}
-                              >
-                                {staff.status === 'ACTIVE' ? tr('সক্রিয়', 'Active') : tr('নিষ্ক্রিয়', 'Inactive')}
-                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {hasDashboardAccess && linkedUser && (
+                                  <span className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-indigo-50 text-[#4F46E5] border border-indigo-200 inline-flex items-center gap-1">
+                                    <Shield className="w-3 h-3" />
+                                    {formatDashboardRoleLabel(linkedUser.role)}
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border ${
+                                    staff.status === 'ACTIVE'
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : 'bg-zinc-100 text-zinc-600 border-zinc-200'
+                                  }`}
+                                >
+                                  {staff.status === 'ACTIVE' ? tr('সক্রিয়', 'Active') : tr('নিষ্ক্রিয়', 'Inactive')}
+                                </span>
+                              </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -12014,7 +12524,35 @@ export function AdminDashboard({
                               </div>
                             )}
 
-                            <div className="flex items-center gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {staffEmailClean && !hasDashboardAccess && (
+                                <button
+                                  type="button"
+                                  disabled={adminGranting}
+                                  onClick={() =>
+                                    handleGrantAdminAccess(
+                                      staffEmailClean,
+                                      staff.name,
+                                      roleMeta?.systemRole || 'SALESMAN'
+                                    )
+                                  }
+                                  className="min-h-[44px] px-3 py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-60 rounded-xl cursor-pointer transition-colors"
+                                >
+                                  <Shield className="w-3.5 h-3.5" />
+                                  <span>{tr('অ্যাক্সেস দিন', 'Grant Access')}</span>
+                                </button>
+                              )}
+                              {staffEmailClean && hasDashboardAccess && linkedUser && !isSelfUser && (
+                                <button
+                                  type="button"
+                                  disabled={updatingAdminUserId === linkedUser.id}
+                                  onClick={() => handleRevokeAdminAccess(linkedUser)}
+                                  className="min-h-[44px] px-3 py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-60 rounded-xl cursor-pointer transition-colors"
+                                >
+                                  <Shield className="w-3.5 h-3.5" />
+                                  <span>{tr('অ্যাক্সেস সরান', 'Remove Access')}</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -12040,33 +12578,34 @@ export function AdminDashboard({
                                   : tr('সক্রিয় করুন', 'Activate')}
                               </button>
 
-                              {confirmDeleteStaffId === staff.id ? (
-                                <div className="flex items-center gap-1.5">
+                              {canDelete &&
+                                (confirmDeleteStaffId === staff.id ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteStaff(staff.id)}
+                                      className="min-h-[44px] px-3 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                                    >
+                                      {tr('নিশ্চিত?', 'Confirm?')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteStaffId(null)}
+                                      className="min-h-[44px] px-3 py-2 text-xs font-medium text-zinc-600 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+                                    >
+                                      {tr('বাতিল', 'Cancel')}
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => handleDeleteStaff(staff.id)}
-                                    className="min-h-[44px] px-3 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                                    onClick={() => setConfirmDeleteStaffId(staff.id)}
+                                    aria-label="Delete staff"
+                                    className="min-h-[44px] min-w-[44px] px-3 py-2 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer"
                                   >
-                                    {tr('নিশ্চিত?', 'Confirm?')}
+                                    <Trash2 className="w-4 h-4" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteStaffId(null)}
-                                    className="min-h-[44px] px-3 py-2 text-xs font-medium text-zinc-600 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
-                                  >
-                                    {tr('বাতিল', 'Cancel')}
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteStaffId(staff.id)}
-                                  aria-label="Delete staff"
-                                  className="min-h-[44px] min-w-[44px] px-3 py-2 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
+                                ))}
                             </div>
                           </div>
                         );
@@ -12080,7 +12619,7 @@ export function AdminDashboard({
                       <thead>
                         <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
                           <th className="py-3 px-4 font-medium">{tr('স্টাফের তথ্য', 'Staff Info')}</th>
-                          <th className="py-3 px-4 font-medium">{tr('পদবি', 'Role')}</th>
+                          <th className="py-3 px-4 font-medium">{tr('পদবি / রোল', 'Role')}</th>
                           <th className="py-3 px-4 font-medium">{tr('মোবাইল', 'Mobile')}</th>
                           <th className="py-3 px-4 font-medium text-right">{tr('বেতন (৳)', 'Salary (৳)')}</th>
                           <th className="py-3 px-4 font-medium text-center">{tr('অবস্থা', 'Status')}</th>
@@ -12100,10 +12639,29 @@ export function AdminDashboard({
                         ) : (
                           filteredStaff.map((staff) => {
                             const roleMeta = STAFF_DESIGNATIONS.find((r) => r.value === staff.designation);
+                            const staffEmailClean = (staff.email || '').trim().toLowerCase();
+                            const linkedUser = staffEmailClean
+                              ? usersList.find((u) => u.email.trim().toLowerCase() === staffEmailClean)
+                              : undefined;
+                            const hasDashboardAccess = Boolean(
+                              linkedUser &&
+                                (linkedUser.role === 'ADMIN' ||
+                                  linkedUser.role === 'STORE_MANAGER' ||
+                                  linkedUser.role === 'SALESMAN')
+                            );
+                            const isSelfUser = Boolean(linkedUser && profile?.id === linkedUser.id);
                             return (
                               <tr key={staff.id} className="hover:bg-zinc-50/70">
                                 <td className="py-3.5 px-4">
-                                  <p className="font-semibold text-zinc-900">{staff.name}</p>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="font-semibold text-zinc-900">{staff.name}</p>
+                                    {hasDashboardAccess && linkedUser && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-indigo-50 text-[#4F46E5] border border-indigo-200 rounded-md">
+                                        <Shield className="w-3 h-3" />
+                                        {formatDashboardRoleLabel(linkedUser.role)}
+                                      </span>
+                                    )}
+                                  </div>
                                   {(staff.nidNumber || staff.address) && (
                                     <p className="text-xs text-zinc-500 mt-0.5">
                                       {staff.nidNumber ? `NID: ${staff.nidNumber}` : ''}
@@ -12141,6 +12699,36 @@ export function AdminDashboard({
                                 </td>
                                 <td className="py-3.5 px-4 text-right">
                                   <div className="inline-flex items-center justify-end gap-1.5">
+                                    {staffEmailClean && !hasDashboardAccess && (
+                                      <button
+                                        type="button"
+                                        disabled={adminGranting}
+                                        onClick={() =>
+                                          handleGrantAdminAccess(
+                                            staffEmailClean,
+                                            staff.name,
+                                            roleMeta?.systemRole || 'SALESMAN'
+                                          )
+                                        }
+                                        title={tr('ড্যাশবোর্ড অ্যাক্সেস দিন', 'Grant Dashboard access')}
+                                        className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#4F46E5] hover:bg-[#4338CA] text-white disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
+                                      >
+                                        <Shield className="w-3.5 h-3.5" />
+                                        <span>{tr('অ্যাক্সেস দিন', 'Grant Access')}</span>
+                                      </button>
+                                    )}
+                                    {staffEmailClean && hasDashboardAccess && linkedUser && !isSelfUser && (
+                                      <button
+                                        type="button"
+                                        disabled={updatingAdminUserId === linkedUser.id}
+                                        onClick={() => handleRevokeAdminAccess(linkedUser)}
+                                        title={tr('ড্যাশবোর্ড অ্যাক্সেস সরান', 'Remove Dashboard access')}
+                                        className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 disabled:opacity-60 rounded-lg cursor-pointer transition-colors"
+                                      >
+                                        <Shield className="w-3.5 h-3.5" />
+                                        <span>{tr('অ্যাক্সেস সরান', 'Remove Access')}</span>
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -12162,33 +12750,34 @@ export function AdminDashboard({
                                         ? tr('নিষ্ক্রিয়', 'Deactivate')
                                         : tr('সক্রিয়', 'Activate')}
                                     </button>
-                                    {confirmDeleteStaffId === staff.id ? (
-                                      <>
+                                    {canDelete &&
+                                      (confirmDeleteStaffId === staff.id ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteStaff(staff.id)}
+                                            className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
+                                          >
+                                            {tr('নিশ্চিত?', 'Confirm?')}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmDeleteStaffId(null)}
+                                            className="min-h-[36px] px-2 py-1 text-xs text-zinc-500 hover:text-zinc-800 cursor-pointer"
+                                          >
+                                            {tr('বাতিল', 'Cancel')}
+                                          </button>
+                                        </>
+                                      ) : (
                                         <button
                                           type="button"
-                                          onClick={() => handleDeleteStaff(staff.id)}
-                                          className="min-h-[36px] px-2.5 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
+                                          onClick={() => setConfirmDeleteStaffId(staff.id)}
+                                          title={tr('স্টাফ মুছুন', 'Delete staff')}
+                                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                                         >
-                                          {tr('নিশ্চিত?', 'Confirm?')}
+                                          <Trash2 className="w-4 h-4" />
                                         </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setConfirmDeleteStaffId(null)}
-                                          className="min-h-[36px] px-2 py-1 text-xs text-zinc-500 hover:text-zinc-800 cursor-pointer"
-                                        >
-                                          {tr('বাতিল', 'Cancel')}
-                                        </button>
-                                      </>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmDeleteStaffId(staff.id)}
-                                        title={tr('স্টাফ মুছুন', 'Delete staff')}
-                                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                      >
-                                        <Trash2 className="w-4 h-4" />
-                                      </button>
-                                    )}
+                                      ))}
                                   </div>
                                 </td>
                               </tr>
@@ -12198,6 +12787,201 @@ export function AdminDashboard({
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </div>
+
+              {/* 3-Role Access Management Panel */}
+              <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-4">
+                  <div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900 flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-[#4F46E5]" />
+                      {tr('অ্যাক্সেস ও রোল ম্যানেজমেন্ট (Admin / Store Manager / Salesman)', 'Role & Dashboard Access Management')}
+                    </h2>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      {tr(
+                        'যেকোনো Gmail বা ইমেইল দিয়ে Admin, Store Manager অথবা Salesman হিসেবে অ্যাক্সেস দিন, রোল পরিবর্তন করুন বা সরিয়ে নিন।',
+                        'Grant, switch, or revoke Admin, Store Manager, or Salesman dashboard access by email.'
+                      )}
+                    </p>
+                  </div>
+                  <span className="self-start sm:self-auto px-3 py-1 text-xs font-semibold bg-indigo-50 text-[#4F46E5] border border-indigo-200 rounded-xl tabular-nums">
+                    {tr('মোট অ্যাক্সেসপ্রাপ্ত:', 'Total Access Users:')} {dashboardAccessUsers.length}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 space-y-1">
+                    <p className="font-bold text-[#4F46E5]">1. {tr('অ্যাডমিন (Admin)', 'Admin')}</p>
+                    <p className="text-zinc-600 leading-relaxed">
+                      {tr(
+                        'সম্পূর্ণ এক্সেস — সব পেজ, ক্রয়মূল্য, স্টাফ, সেটিংস, কাস্টমাইজ স্টুডিও এবং ডিলিট সুবিধা।',
+                        'Full control across every module, cost prices, staff, settings, studio, and delete actions.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100 space-y-1">
+                    <p className="font-bold text-emerald-700">2. {tr('স্টোর ম্যানেজার (Store Manager)', 'Store Manager')}</p>
+                    <p className="text-zinc-600 leading-relaxed">
+                      {tr(
+                        'পণ্য যোগ, ক্রয়, সেল, হিসাব ও রিপোর্ট সব করতে পারবে — তবে ডিলিট, স্টাফ, সেটিংস ও কাস্টমাইজ স্টুডিও পাবে না।',
+                        'Full store operations & product entry without delete actions, Staff, Settings, or Customize Studio.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-100 space-y-1">
+                    <p className="font-bold text-amber-800">3. {tr('সেলসম্যান (Salesman)', 'Salesman')}</p>
+                    <p className="text-zinc-600 leading-relaxed">
+                      {tr(
+                        'সিঙ্গেল ও হোলসেল সেল, সেল কোটেশন, ইনভয়েস ও ইনভেন্টরি দেখতে পারবে (ক্রয়মূল্য দেখতে পাবে না)।',
+                        'Single & wholesale POS, quotations, sale entries, invoices, and stock view (cost prices hidden).'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleGrantAdminAccess(adminInviteEmail, adminInviteName, adminInviteRole);
+                  }}
+                  className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                >
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      {tr('Gmail / ইমেইল ঠিকানা', 'Email Address')} <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={adminInviteEmail}
+                      onChange={(e) => setAdminInviteEmail(e.target.value)}
+                      placeholder="partner@gmail.com"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                    />
+                  </div>
+                  <div className="md:col-span-3">
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      {tr('নাম (ঐচ্ছিক)', 'Name (Optional)')}
+                    </label>
+                    <input
+                      type="text"
+                      value={adminInviteName}
+                      onChange={(e) => setAdminInviteName(e.target.value)}
+                      placeholder={tr('যেমন: ম্যানেজার রাকিব', 'e.g. Manager Rakib')}
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                    />
+                  </div>
+                  <div className="md:col-span-3">
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      {tr('রোল নির্বাচন করুন', 'Select Role')}
+                    </label>
+                    <select
+                      value={adminInviteRole}
+                      onChange={(e) => setAdminInviteRole(e.target.value as AssignableDashboardRole)}
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-zinc-200 rounded-xl bg-white focus:outline-none focus:border-[#4F46E5]"
+                    >
+                      <option value="ADMIN">{tr('অ্যাডমিন (Admin)', 'Admin')}</option>
+                      <option value="STORE_MANAGER">{tr('স্টোর ম্যানেজার (Store Manager)', 'Store Manager')}</option>
+                      <option value="SALESMAN">{tr('সেলসম্যান (Salesman)', 'Salesman')}</option>
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={adminGranting}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-60 rounded-xl cursor-pointer transition-colors"
+                    >
+                      <Shield className="w-4 h-4" />
+                      {adminGranting ? tr('যোগ হচ্ছে...', 'Granting...') : tr('অ্যাক্সেস দিন', 'Grant Access')}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl overflow-hidden">
+                  {dashboardAccessUsers.map((adminUser) => {
+                    const isSelf = profile?.id === adminUser.id;
+                    const isPending = adminUser.uid.startsWith('pending-admin:');
+                    return (
+                      <div
+                        key={adminUser.id}
+                        className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white hover:bg-zinc-50/70"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-semibold text-zinc-900 truncate">
+                              {adminUser.name || adminUser.email}
+                            </p>
+                            {isSelf && (
+                              <span className="px-2 py-0.5 text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">
+                                {tr('আপনি (Current)', 'You')}
+                              </span>
+                            )}
+                            {isPending ? (
+                              <span className="px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200 rounded-md">
+                                {tr('প্রথম লগইনের অপেক্ষায়', 'Pending first sign-in')}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 text-[11px] font-medium bg-indigo-50 text-[#4F46E5] border border-indigo-200 rounded-md">
+                                {formatDashboardRoleLabel(adminUser.role)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-zinc-500 font-mono mt-0.5 truncate">
+                            {adminUser.email}
+                          </p>
+                        </div>
+
+                        {!isSelf && (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <select
+                              value={adminUser.role}
+                              disabled={updatingAdminUserId === adminUser.id}
+                              onChange={(e) =>
+                                void handleChangeDashboardUserRole(
+                                  adminUser,
+                                  e.target.value as AssignableDashboardRole
+                                )
+                              }
+                              aria-label={tr('রোল পরিবর্তন', 'Change Role')}
+                              className="min-h-[36px] px-2.5 py-1 text-xs font-medium border border-zinc-200 rounded-lg bg-white focus:outline-none focus:border-[#4F46E5]"
+                            >
+                              <option value="ADMIN">{tr('অ্যাডমিন', 'Admin')}</option>
+                              <option value="STORE_MANAGER">{tr('স্টোর ম্যানেজার', 'Store Manager')}</option>
+                              <option value="SALESMAN">{tr('সেলসম্যান', 'Salesman')}</option>
+                            </select>
+                            {confirmRevokeAdminId === adminUser.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={updatingAdminUserId === adminUser.id}
+                                  onClick={() => handleRevokeAdminAccess(adminUser)}
+                                  className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg cursor-pointer"
+                                >
+                                  {tr('নিশ্চিত সরাবেন?', 'Confirm Remove')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRevokeAdminId(null)}
+                                  className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-zinc-600 bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer"
+                                >
+                                  {tr('বাতিল', 'Cancel')}
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRevokeAdminId(adminUser.id)}
+                                className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition-colors"
+                              >
+                                {tr('অ্যাক্সেস সরান', 'Revoke Access')}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -12594,7 +13378,9 @@ export function AdminDashboard({
                         </div>
                         <button
                           type="button"
-                          onClick={() => selectSection('orders-manage')}
+                          onClick={() =>
+                            selectSection(isSalesman ? 'sale-entries' : 'orders-manage')
+                          }
                           className="text-xs font-semibold text-[#4F46E5] hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
                           <span>{tr('সব দেখুন', 'View All')}</span>
@@ -12658,12 +13444,16 @@ export function AdminDashboard({
                         </button>
                         <button
                           type="button"
-                          onClick={() => selectSection('orders-manage')}
+                          onClick={() =>
+                            selectSection(isSalesman ? 'sale-entries' : 'orders-manage')
+                          }
                           className="min-h-[78px] p-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-600 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <ShoppingBag className="w-4 h-4" />
                           <span className="text-xs font-semibold text-zinc-900">
-                            {tr('অর্ডার দেখুন', 'View Orders')}
+                            {isSalesman
+                              ? tr('বিক্রয় এন্ট্রি দেখুন', 'Sale Entries')
+                              : tr('অর্ডার দেখুন', 'View Orders')}
                           </span>
                         </button>
                         <button
@@ -12673,17 +13463,21 @@ export function AdminDashboard({
                         >
                           <Boxes className="w-4 h-4" />
                           <span className="text-xs font-semibold text-zinc-900">
-                            {tr('পণ্য ব্যবস্থাপনা', 'Manage Products')}
+                            {tr('ইনভেন্টরি দেখুন', 'View Inventory')}
                           </span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => selectSection('ledger')}
+                          onClick={() =>
+                            selectSection(canManageAllOps ? 'ledger' : 'invoices')
+                          }
                           className="min-h-[78px] p-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-600 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <BarChart3 className="w-4 h-4" />
                           <span className="text-xs font-semibold text-zinc-900">
-                            {tr('হিসাব ও রিপোর্ট', 'View Reports')}
+                            {canManageAllOps
+                              ? tr('হিসাব ও রিপোর্ট', 'View Reports')
+                              : tr('ইনভয়েস সমূহ', 'Invoices')}
                           </span>
                         </button>
                       </div>
@@ -12698,7 +13492,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 12B. SUPPLIER BULK PURCHASE ================= */}
-          {section === 'supplier-purchase' && (
+          {section === 'supplier-purchase' && canAccessSection('supplier-purchase') && (
             <SupplierBulkPurchaseView
               suppliersList={suppliersList}
               supplierSummaries={supplierSummaries}
@@ -12721,7 +13515,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 13. ADD SUPPLIER ================= */}
-          {section === 'add-supplier' && (
+          {section === 'add-supplier' && canAccessSection('add-supplier') && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
@@ -12922,32 +13716,33 @@ export function AdminDashboard({
                                 {tr('পণ্য লিস্ট', 'Products')}
                               </button>
                             </div>
-                            {confirmDeleteSupplierId === s.id ? (
-                              <div className="inline-flex items-center gap-1.5">
+                            {canDelete &&
+                              (confirmDeleteSupplierId === s.id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteSupplier(s.id)}
+                                    className="px-2.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-lg cursor-pointer"
+                                  >
+                                    {tr('নিশ্চিত মুছুন', 'Confirm Delete')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteSupplierId(null)}
+                                    className="px-2 py-1.5 text-xs text-zinc-600 bg-zinc-100 rounded-lg cursor-pointer"
+                                  >
+                                    {tr('বাতিল', 'Cancel')}
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteSupplier(s.id)}
-                                  className="px-2.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-lg cursor-pointer"
+                                  onClick={() => setConfirmDeleteSupplierId(s.id)}
+                                  className="min-h-[36px] px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                                 >
-                                  {tr('নিশ্চিত মুছুন', 'Confirm Delete')}
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteSupplierId(null)}
-                                  className="px-2 py-1.5 text-xs text-zinc-600 bg-zinc-100 rounded-lg cursor-pointer"
-                                >
-                                  {tr('বাতিল', 'Cancel')}
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteSupplierId(s.id)}
-                                className="min-h-[36px] px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
+                              ))}
                           </div>
                         </div>
                       ))
@@ -13025,33 +13820,34 @@ export function AdminDashboard({
                                   >
                                     {tr('পণ্য লিস্ট', 'Products')}
                                   </button>
-                                  {confirmDeleteSupplierId === s.id ? (
-                                    <div className="inline-flex items-center gap-1">
+                                  {canDelete &&
+                                    (confirmDeleteSupplierId === s.id ? (
+                                      <div className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteSupplier(s.id)}
+                                          className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded-lg cursor-pointer"
+                                        >
+                                          {tr('মুছুন', 'Delete')}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteSupplierId(null)}
+                                          className="px-2 py-1 text-xs text-zinc-600 bg-zinc-100 rounded-lg cursor-pointer"
+                                        >
+                                          {tr('না', 'No')}
+                                        </button>
+                                      </div>
+                                    ) : (
                                       <button
                                         type="button"
-                                        onClick={() => handleDeleteSupplier(s.id)}
-                                        className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded-lg cursor-pointer"
+                                        onClick={() => setConfirmDeleteSupplierId(s.id)}
+                                        className="p-1.5 text-zinc-400 hover:text-rose-600 cursor-pointer"
+                                        aria-label="Delete supplier"
                                       >
-                                        {tr('মুছুন', 'Delete')}
+                                        <Trash2 className="w-4 h-4" />
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmDeleteSupplierId(null)}
-                                        className="px-2 py-1 text-xs text-zinc-600 bg-zinc-100 rounded-lg cursor-pointer"
-                                      >
-                                        {tr('না', 'No')}
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteSupplierId(s.id)}
-                                      className="p-1.5 text-zinc-400 hover:text-rose-600 cursor-pointer"
-                                      aria-label="Delete supplier"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  )}
+                                    ))}
                                 </div>
                               </td>
                             </tr>
@@ -13066,7 +13862,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 14. SUPPLIER TABLE (SUPPLIER SUMMARY & PURCHASE HISTORY) ================= */}
-          {section === 'supplier-table' && (
+          {section === 'supplier-table' && canAccessSection('supplier-table') && (
             <div className="space-y-6">
               {selectedSupplierDetail ? (
                 <>
@@ -13931,7 +14727,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 15. PRODUCT TABLE (ALL PURCHASED PRODUCTS) ================= */}
-          {section === 'product-table' && (
+          {section === 'product-table' && canAccessSection('product-table') && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -14181,7 +14977,7 @@ export function AdminDashboard({
           )}
 
           {/* ================= 13. SHOP SETTINGS (সেটিংস) ================= */}
-          {section === 'settings' && (
+          {section === 'settings' && canAccessSection('settings') && (
             <div className="w-full space-y-6">
               <div>
                 <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
@@ -14674,11 +15470,11 @@ export function AdminDashboard({
           )}
 
           {/* ================= 14. CUSTOMIZE STUDIO: INVOICE & BUSINESS CARD ================= */}
-          {section === 'invoice-studio' && (
+          {section === 'invoice-studio' && canAccessSection('invoice-studio') && (
             <InvoiceStudioView onNotify={showToastMsg} onError={setError} />
           )}
 
-          {section === 'business-card-studio' && (
+          {section === 'business-card-studio' && canAccessSection('business-card-studio') && (
             <BusinessCardStudioView
               staffList={staffList}
               initialStaffId={selectedBusinessCardStaffId}
@@ -14688,11 +15484,20 @@ export function AdminDashboard({
               onError={setError}
             />
           )}
+
+          {section === 'event-calendar' && canAccessSection('event-calendar') && (
+            <EventCalendarView
+              events={adminEvents}
+              canDelete={canDelete}
+              onRefreshEvents={() => loadAllAdmin(true)}
+              onNotify={showToastMsg}
+            />
+          )}
         </main>
       </div>
 
       {/* MODAL: ADJUST STOCK */}
-      {adjustRow && (
+      {adjustRow && canManageAllOps && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleAdjustStock}
@@ -14754,7 +15559,7 @@ export function AdminDashboard({
       )}
 
       {/* MODAL: CUSTOM INVENTORY DELETE CONFIRMATION */}
-      {deleteInventoryTarget && (
+      {deleteInventoryTarget && canDelete && (
         <div
           className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
           role="dialog"
@@ -16898,12 +17703,19 @@ export function AdminDashboard({
                   section === 'single-sale' || section === 'single-sale-list',
                 icon: <ShoppingBag className="w-5 h-5" />,
               },
-              {
-                id: 'dashboard' as AdminSection,
-                label: tr('ড্যাশবোর্ড', 'Dashboard'),
-                active: section === 'dashboard',
-                icon: <Home className="w-5 h-5" />,
-              },
+              isSalesman
+                ? {
+                    id: 'sale-entries' as AdminSection,
+                    label: tr('বিক্রয় এন্ট্রি', 'Sales'),
+                    active: section === 'sale-entries',
+                    icon: <BarChart3 className="w-5 h-5" />,
+                  }
+                : {
+                    id: 'dashboard' as AdminSection,
+                    label: tr('ড্যাশবোর্ড', 'Dashboard'),
+                    active: section === 'dashboard',
+                    icon: <Home className="w-5 h-5" />,
+                  },
               {
                 id: 'wholesale-sale' as AdminSection,
                 label: tr('হোলসেল', 'Wholesale'),

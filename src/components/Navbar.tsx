@@ -50,7 +50,10 @@ export function Navbar({
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   const isLoggedIn = Boolean(profile || firebaseUser);
-  const isAdminOrStaff = profile?.role === 'ADMIN' || profile?.role === 'STAFF';
+  const isAdminOrStaff =
+    profile?.role === 'ADMIN' ||
+    profile?.role === 'STORE_MANAGER' ||
+    profile?.role === 'SALESMAN';
   const isWholesalePortalVisible = shopSettings.pageVisibility?.wholesalePortal !== false;
   const canAccessWholesale =
     isWholesalePortalVisible &&

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { sanitizeRichTextHtml, stripHtmlTags } from '../lib/sanitizeHtml.ts';
 import { db } from './index.ts';
 import {
+  adminEvents,
   invoiceMemos,
   ledgerEntries,
   orderItems,
@@ -281,11 +282,29 @@ export async function registerRawUser(data: {
 }) {
   const normalizedEmail = data.email.trim().toLowerCase();
   const existing = await db
-    .select({ id: users.id })
+    .select()
     .from(users)
     .where(sql`lower(${users.email}) = ${normalizedEmail}`);
 
   if (existing.length > 0) {
+    const existingUser = existing[0];
+    if (existingUser.uid.startsWith('pending-admin:') && !existingUser.passwordHash) {
+      const claimedUid = `local-${crypto.randomUUID()}`;
+      const [claimed] = await db
+        .update(users)
+        .set({
+          uid: claimedUid,
+          email: normalizedEmail,
+          name: data.name.trim() || existingUser.name,
+          phone: data.phone.trim(),
+          address: data.address.trim(),
+          passwordHash: data.passwordHash,
+        })
+        .where(eq(users.id, existingUser.id))
+        .returning();
+      return sanitizePublicUser(claimed);
+    }
+
     const err = new Error('An account with this email already exists.');
     (err as Error & { status?: number }).status = 409;
     throw err;
@@ -387,6 +406,7 @@ export async function listCatalogProducts(filters?: {
         const shopAvailableQty = Math.max(0, Math.min(availableQty, rawShopQty));
         return {
           ...v,
+          costPrice: 0,
           availableQty,
           shopQty: rawShopQty,
           shopAvailableQty,
@@ -2819,9 +2839,13 @@ export async function deleteInventoryVariantAdmin(params: {
         throw new Error('Product variant not found.');
       }
 
-      if ((variant.quotationQty ?? 0) > 0) {
+      if (
+        (variant.stockQty ?? 0) > 0 ||
+        (variant.reservedQty ?? 0) > 0 ||
+        (variant.quotationQty ?? 0) > 0
+      ) {
         throw new Error(
-          `এই পণ্যের ${variant.quotationQty} জোড়া সেল কোটেশনে বুকড আছে। আগে কোটেশন বাতিল বা বিক্রি সম্পন্ন করুন।`
+          'স্টকে পণ্য থাকা অবস্থায় ডিলিট করা যাবে না। স্টক ০ হলে তবেই ডিলিট করা যাবে।'
         );
       }
 
@@ -3070,6 +3094,113 @@ export async function listWholesalersAndUsersAdmin() {
     console.error('listWholesalersAndUsersAdmin failed:', error);
     throw new Error('Failed to load users.', { cause: error });
   }
+}
+
+export type AssignableDashboardRole = 'ADMIN' | 'STORE_MANAGER' | 'SALESMAN';
+
+export async function grantDashboardRoleByEmail(
+  email: string,
+  role: AssignableDashboardRole,
+  name?: string
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) {
+    throw new Error('Email is required.');
+  }
+
+  const existing = await db
+    .select()
+    .from(users)
+    .where(sql`lower(${users.email}) = ${normalizedEmail}`);
+
+  if (existing.length > 0) {
+    const target = existing[0];
+    const nextName =
+      target.name && target.name.trim()
+        ? target.name
+        : name?.trim() || normalizedEmail.split('@')[0] || 'LM Staff';
+    const [updated] = await db
+      .update(users)
+      .set({
+        role,
+        email: normalizedEmail,
+        name: nextName,
+      })
+      .where(eq(users.id, target.id))
+      .returning();
+    return {
+      user: sanitizePublicUser(updated),
+      createdPending: target.uid.startsWith('pending-admin:'),
+    };
+  }
+
+  const displayName = name?.trim() || normalizedEmail.split('@')[0] || 'LM Staff';
+  const [created] = await db
+    .insert(users)
+    .values({
+      uid: `pending-admin:${crypto.randomUUID()}`,
+      email: normalizedEmail,
+      name: displayName,
+      role,
+    })
+    .returning();
+
+  return {
+    user: sanitizePublicUser(created),
+    createdPending: true,
+  };
+}
+
+export async function grantAdminAccessByEmail(email: string, name?: string) {
+  return grantDashboardRoleByEmail(email, 'ADMIN', name);
+}
+
+export async function updateUserAdminRoleAdmin(
+  userId: number,
+  role: AssignableDashboardRole | 'CUSTOMER',
+  actingAdminId: number
+) {
+  const rows = await db.select().from(users).where(eq(users.id, userId));
+  const target = rows[0];
+  if (!target) {
+    throw new Error('User not found.');
+  }
+
+  if (role !== 'ADMIN' && target.id === actingAdminId) {
+    throw new Error('নিজের অ্যাডমিন অ্যাক্সেস পরিবর্তন বা সরানো যাবে না।');
+  }
+
+  if (role !== 'ADMIN' && target.role === 'ADMIN') {
+    const adminCountRows = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(users)
+      .where(eq(users.role, 'ADMIN'));
+    if ((adminCountRows[0]?.count ?? 0) <= 1) {
+      throw new Error('সিস্টেমে অন্তত একজন Admin থাকা বাধ্যতামূলক।');
+    }
+  }
+
+  if (role === 'CUSTOMER') {
+    if (target.uid.startsWith('pending-admin:') && !target.passwordHash) {
+      await db.delete(users).where(eq(users.id, target.id));
+      return { removedPending: true, user: sanitizePublicUser({ ...target, role: 'CUSTOMER' }) };
+    }
+
+    const fallbackRole = target.wholesalerStatus === 'APPROVED' ? 'WHOLESALER' : 'CUSTOMER';
+    const [updated] = await db
+      .update(users)
+      .set({ role: fallbackRole })
+      .where(eq(users.id, target.id))
+      .returning();
+    return { removedPending: false, user: sanitizePublicUser(updated) };
+  }
+
+  const [updated] = await db
+    .update(users)
+    .set({ role })
+    .where(eq(users.id, target.id))
+    .returning();
+  return { removedPending: false, user: sanitizePublicUser(updated) };
 }
 
 export async function updateWholesalerStatusAdmin(
@@ -4807,28 +4938,56 @@ export async function createSupplierBulkPurchaseAdmin(params: {
           if (!cleanTitle) {
             throw new Error(`লাইন #${idx + 1}: প্রোডাক্টের নাম লিখুন।`);
           }
-          const slugBase = cleanTitle
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/(^-|-$)/g, '');
-          const slug = `${slugBase || 'shoe'}-${timestampTag}-${idx + 1}`;
-          const [insertedProd] = await tx
-            .insert(products)
-            .values({
-              title: cleanTitle,
-              slug,
-              description: 'Wholesale & retail footwear from LM SHOES.',
-              gender,
-              category,
-              brand: 'LM SHOES',
-              supplierId: resolvedSupplierId,
-              supplierName: resolvedSupplierName,
-              imageUrl: safeImage,
-              isFeatured: true,
-              isActive: true,
-            })
-            .returning();
-          targetProduct = insertedProd;
+          const matchedByName = await tx
+            .select()
+            .from(products)
+            .where(sql`lower(trim(${products.title})) = ${cleanTitle.toLowerCase()}`)
+            .orderBy(desc(products.isActive), asc(products.id))
+            .limit(1);
+
+          if (matchedByName.length > 0) {
+            const foundByName = matchedByName[0];
+            targetProduct = foundByName;
+            if (!foundByName.isActive || !foundByName.supplierId) {
+              const [updatedProd] = await tx
+                .update(products)
+                .set({
+                  isActive: true,
+                  ...(foundByName.supplierId
+                    ? {}
+                    : {
+                        supplierId: resolvedSupplierId,
+                        supplierName: resolvedSupplierName,
+                      }),
+                })
+                .where(eq(products.id, foundByName.id))
+                .returning();
+              targetProduct = updatedProd;
+            }
+          } else {
+            const slugBase = cleanTitle
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/(^-|-$)/g, '');
+            const slug = `${slugBase || 'shoe'}-${timestampTag}-${idx + 1}`;
+            const [insertedProd] = await tx
+              .insert(products)
+              .values({
+                title: cleanTitle,
+                slug,
+                description: 'Wholesale & retail footwear from LM SHOES.',
+                gender,
+                category,
+                brand: 'LM SHOES',
+                supplierId: resolvedSupplierId,
+                supplierName: resolvedSupplierName,
+                imageUrl: safeImage,
+                isFeatured: true,
+                isActive: true,
+              })
+              .returning();
+            targetProduct = insertedProd;
+          }
         }
 
         // Find or create un-sized main variant on targetProduct
@@ -6224,6 +6383,209 @@ export async function convertQuotationToSaleTransaction(params: {
       cause: error,
     });
   }
+}
+
+const VALID_EVENT_CATEGORIES = new Set([
+  'PLAN',
+  'MEETING',
+  'SUPPLIER',
+  'DELIVERY',
+  'PROMO',
+  'REMINDER',
+]);
+const VALID_EVENT_PRIORITIES = new Set(['NORMAL', 'IMPORTANT', 'URGENT']);
+const VALID_EVENT_STATUSES = new Set(['PENDING', 'COMPLETED']);
+const EVENT_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const EVENT_TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+let adminEventsTableReady = false;
+
+async function ensureAdminEventsTable() {
+  if (adminEventsTableReady) return;
+  try {
+    const check = await db.execute(
+      sql`SELECT to_regclass('public.admin_events') AS reg`
+    );
+    const firstRow = Array.isArray((check as any)?.rows)
+      ? (check as any).rows[0]
+      : undefined;
+    if (firstRow && firstRow.reg) {
+      adminEventsTableReady = true;
+      return;
+    }
+  } catch {
+    // ignore check error and try creating below
+  }
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS admin_events (
+      id serial PRIMARY KEY,
+      title text NOT NULL,
+      note text NOT NULL DEFAULT '',
+      event_date text NOT NULL,
+      event_time text NOT NULL DEFAULT '',
+      category text NOT NULL DEFAULT 'PLAN',
+      priority text NOT NULL DEFAULT 'NORMAL',
+      status text NOT NULL DEFAULT 'PENDING',
+      created_by_uid text NOT NULL DEFAULT 'admin',
+      created_by_name text NOT NULL DEFAULT '',
+      created_at timestamp DEFAULT now(),
+      updated_at timestamp DEFAULT now()
+    )
+  `);
+  adminEventsTableReady = true;
+}
+
+export async function listAdminEventsAdmin() {
+  await ensureAdminEventsTable();
+  return db
+    .select()
+    .from(adminEvents)
+    .orderBy(asc(adminEvents.eventDate), asc(adminEvents.eventTime), desc(adminEvents.id));
+}
+
+export async function createAdminEventAdmin(params: {
+  title: string;
+  note?: string;
+  eventDate: string;
+  eventTime?: string;
+  category?: string;
+  priority?: string;
+  createdByUid: string;
+  createdByName: string;
+}) {
+  await ensureAdminEventsTable();
+
+  const cleanTitle = (params.title || '').trim();
+  if (!cleanTitle || cleanTitle.length > 160) {
+    throw new Error('ইভেন্ট বা প্ল্যানের শিরোনাম দিন (সর্বোচ্চ ১৬০ অক্ষর)।');
+  }
+
+  const cleanDate = (params.eventDate || '').trim();
+  if (!EVENT_DATE_REGEX.test(cleanDate)) {
+    throw new Error('সঠিক তারিখ নির্বাচন করুন (YYYY-MM-DD)।');
+  }
+
+  const cleanTime = (params.eventTime || '').trim();
+  if (cleanTime && !EVENT_TIME_REGEX.test(cleanTime)) {
+    throw new Error('সঠিক সময় দিন (HH:MM)।');
+  }
+
+  const rawCategory = (params.category || 'PLAN').trim().toUpperCase();
+  const category = VALID_EVENT_CATEGORIES.has(rawCategory) ? rawCategory : 'PLAN';
+
+  const rawPriority = (params.priority || 'NORMAL').trim().toUpperCase();
+  const priority = VALID_EVENT_PRIORITIES.has(rawPriority) ? rawPriority : 'NORMAL';
+
+  const cleanNote = (params.note || '').trim().slice(0, 2000);
+
+  const [created] = await db
+    .insert(adminEvents)
+    .values({
+      title: cleanTitle,
+      note: cleanNote,
+      eventDate: cleanDate,
+      eventTime: cleanTime,
+      category,
+      priority,
+      status: 'PENDING',
+      createdByUid: params.createdByUid,
+      createdByName: (params.createdByName || '').trim(),
+    })
+    .returning();
+
+  return created;
+}
+
+export async function updateAdminEventAdmin(
+  id: number,
+  params: {
+    title?: string;
+    note?: string;
+    eventDate?: string;
+    eventTime?: string;
+    category?: string;
+    priority?: string;
+    status?: string;
+  }
+) {
+  await ensureAdminEventsTable();
+  const [existing] = await db.select().from(adminEvents).where(eq(adminEvents.id, id));
+  if (!existing) {
+    throw new Error('ইভেন্টটি পাওয়া যায়নি।');
+  }
+
+  const nextTitle =
+    params.title !== undefined ? params.title.trim() : existing.title;
+  if (!nextTitle || nextTitle.length > 160) {
+    throw new Error('ইভেন্ট বা প্ল্যানের শিরোনাম দিন (সর্বোচ্চ ১৬০ অক্ষর)।');
+  }
+
+  const nextDate =
+    params.eventDate !== undefined ? params.eventDate.trim() : existing.eventDate;
+  if (!EVENT_DATE_REGEX.test(nextDate)) {
+    throw new Error('সঠিক তারিখ নির্বাচন করুন (YYYY-MM-DD)।');
+  }
+
+  const nextTime =
+    params.eventTime !== undefined ? params.eventTime.trim() : existing.eventTime;
+  if (nextTime && !EVENT_TIME_REGEX.test(nextTime)) {
+    throw new Error('সঠিক সময় দিন (HH:MM)।');
+  }
+
+  const rawCategory =
+    params.category !== undefined
+      ? params.category.trim().toUpperCase()
+      : existing.category;
+  const nextCategory = VALID_EVENT_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : existing.category;
+
+  const rawPriority =
+    params.priority !== undefined
+      ? params.priority.trim().toUpperCase()
+      : existing.priority;
+  const nextPriority = VALID_EVENT_PRIORITIES.has(rawPriority)
+    ? rawPriority
+    : existing.priority;
+
+  const rawStatus =
+    params.status !== undefined ? params.status.trim().toUpperCase() : existing.status;
+  const nextStatus = VALID_EVENT_STATUSES.has(rawStatus)
+    ? rawStatus
+    : existing.status;
+
+  const nextNote =
+    params.note !== undefined ? params.note.trim().slice(0, 2000) : existing.note;
+
+  const [updated] = await db
+    .update(adminEvents)
+    .set({
+      title: nextTitle,
+      note: nextNote,
+      eventDate: nextDate,
+      eventTime: nextTime,
+      category: nextCategory,
+      priority: nextPriority,
+      status: nextStatus,
+      updatedAt: new Date(),
+    })
+    .where(eq(adminEvents.id, id))
+    .returning();
+
+  return updated;
+}
+
+export async function deleteAdminEventAdmin(id: number) {
+  await ensureAdminEventsTable();
+  const [deleted] = await db
+    .delete(adminEvents)
+    .where(eq(adminEvents.id, id))
+    .returning();
+  if (!deleted) {
+    throw new Error('ইভেন্টটি পাওয়া যায়নি।');
+  }
+  return deleted;
 }
 
 

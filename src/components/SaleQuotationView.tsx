@@ -876,6 +876,7 @@ export function MakeQuotationSection({
 
 interface QuotationListSectionProps {
   quotations: SaleQuotation[];
+  canDelete?: boolean;
   onNewQuotation: () => void;
   onEditQuotation: (q: SaleQuotation) => void;
   onOpenQuotation: (q: SaleQuotation, focusSaleConfirm?: boolean) => void;
@@ -884,6 +885,7 @@ interface QuotationListSectionProps {
 
 export function QuotationListSection({
   quotations,
+  canDelete = true,
   onNewQuotation,
   onEditQuotation,
   onOpenQuotation,
@@ -1236,7 +1238,7 @@ export function QuotationListSection({
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {isConfirmingDel ? (
+                        {canDelete && isConfirmingDel ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
@@ -1293,14 +1295,16 @@ export function QuotationListSection({
                                   <ShoppingBag className="w-3.5 h-3.5" />
                                   <span>{tr('Sale', 'Sale')}</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(q.id)}
-                                  title={tr('কোটেশন বাতিল / ডিলিট', 'Cancel & Delete')}
-                                  className="w-8 h-8 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(q.id)}
+                                    title={tr('কোটেশন বাতিল / ডিলিট', 'Cancel & Delete')}
+                                    className="w-8 h-8 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>

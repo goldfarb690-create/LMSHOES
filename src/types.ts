@@ -63,7 +63,7 @@ export interface DbUser {
   email: string;
   name: string;
   phone: string;
-  role: 'CUSTOMER' | 'WHOLESALER' | 'ADMIN' | string;
+  role: 'CUSTOMER' | 'WHOLESALER' | 'ADMIN' | 'STORE_MANAGER' | 'SALESMAN' | string;
   wholesalerStatus: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED' | string;
   companyName: string;
   tradeLicense: string;
@@ -492,4 +492,29 @@ export interface SaleQuotation {
   createdAt: string;
   updatedAt: string;
   items: SaleQuotationItem[];
+}
+
+export type AdminEventCategory =
+  | 'PLAN'
+  | 'MEETING'
+  | 'SUPPLIER'
+  | 'DELIVERY'
+  | 'PROMO'
+  | 'REMINDER';
+
+export type AdminEventPriority = 'NORMAL' | 'IMPORTANT' | 'URGENT';
+
+export interface AdminEvent {
+  id: number;
+  title: string;
+  note: string;
+  eventDate: string; // YYYY-MM-DD
+  eventTime: string; // HH:mm or ''
+  category: AdminEventCategory | string;
+  priority: AdminEventPriority | string;
+  status: 'PENDING' | 'COMPLETED' | string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
 }

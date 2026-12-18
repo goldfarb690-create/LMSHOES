@@ -336,6 +336,21 @@ export const saleQuotationItems = pgTable('sale_quotation_items', {
     .notNull(),
 });
 
+export const adminEvents = pgTable('admin_events', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  note: text('note').notNull().default(''),
+  eventDate: text('event_date').notNull(), // YYYY-MM-DD
+  eventTime: text('event_time').notNull().default(''), // HH:mm or empty
+  category: text('category').notNull().default('PLAN'), // PLAN | MEETING | SUPPLIER | DELIVERY | PROMO | REMINDER
+  priority: text('priority').notNull().default('NORMAL'), // NORMAL | IMPORTANT | URGENT
+  status: text('status').notNull().default('PENDING'), // PENDING | COMPLETED
+  createdByUid: text('created_by_uid').notNull().default('admin'),
+  createdByName: text('created_by_name').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   orders: many(orders),

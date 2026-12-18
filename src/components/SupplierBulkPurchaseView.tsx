@@ -615,6 +615,10 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
               const costNum = Math.max(0, Math.trunc(Number(row.costPrice || 0)));
               const lineTotal = qtyNum * costNum;
               const q = row.title.trim().toLowerCase();
+              const exactNameMatch =
+                !row.existingProductId && q
+                  ? products.find((p) => p.title.trim().toLowerCase() === q)
+                  : undefined;
               const matchingProducts =
                 activeProductSuggestRowId === row.rowId
                   ? products
@@ -629,8 +633,8 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-mono font-bold text-zinc-500">
                       #{idx + 1}{' '}
-                      {row.existingProductId
-                        ? tr('· পুরোনো মডেল রিস্টক', '· Existing Model')
+                      {row.existingProductId || exactNameMatch
+                        ? tr('· আগের স্টকে যোগ হবে', '· Merges Into Stock')
                         : tr('· নতুন মডেল', '· New Model')}
                     </span>
                     <button
@@ -672,6 +676,14 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
                       )}
                       className="w-full min-h-[42px] px-3 py-2 text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
                     />
+                    {exactNameMatch && (
+                      <p className="text-[11px] text-emerald-700 font-medium mt-1">
+                        {tr(
+                          `একই নামের প্রোডাক্ট স্টকে আছে (${exactNameMatch.totalAvailable} জোড়া) — নতুন পরিমাণ আগের স্টকের সাথে যোগ হবে ও মেমো তৈরি হবে`,
+                          `Same product exists (${exactNameMatch.totalAvailable} pairs) — new qty will merge & generate memo`
+                        )}
+                      </p>
+                    )}
                     {matchingProducts.length > 0 && (
                       <div className="absolute z-20 mt-1 w-full bg-white border border-zinc-200 rounded-xl shadow-lg divide-y divide-zinc-100 max-h-44 overflow-y-auto">
                         {matchingProducts.map((p) => (
@@ -883,6 +895,10 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
                   );
                   const lineTotal = qtyNum * costNum;
                   const q = row.title.trim().toLowerCase();
+                  const exactNameMatch =
+                    !row.existingProductId && q
+                      ? products.find((p) => p.title.trim().toLowerCase() === q)
+                      : undefined;
                   const matchingProducts =
                     activeProductSuggestRowId === row.rowId
                       ? products
@@ -925,14 +941,21 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
                           )}
                           className="w-full min-h-[38px] px-3 py-1.5 text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
                         />
-                        {row.existingProductId && (
+                        {row.existingProductId ? (
                           <p className="text-[11px] text-[#4F46E5] mt-0.5">
                             {tr(
                               'বিদ্যমান মডেলের স্টকে যোগ হবে',
                               'Adding to existing model stock'
                             )}
                           </p>
-                        )}
+                        ) : exactNameMatch ? (
+                          <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
+                            {tr(
+                              `স্টকে আছে (${exactNameMatch.totalAvailable} জোড়া) — পরিমাণ আগের স্টকে যোগ হবে ও মেমো তৈরি হবে`,
+                              `In stock (${exactNameMatch.totalAvailable} pairs) — qty merges into stock & creates memo`
+                            )}
+                          </p>
+                        ) : null}
                         {matchingProducts.length > 0 && (
                           <div className="absolute left-3 right-3 z-30 mt-1 bg-white border border-zinc-200 rounded-xl shadow-lg divide-y divide-zinc-100 max-h-48 overflow-y-auto">
                             {matchingProducts.map((p) => (
