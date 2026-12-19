@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { usePreferences } from '../context/PreferencesContext';
 import { useShopSettings } from '../context/ShopSettingsContext';
 import { formatBDT } from '../lib/api';
@@ -315,20 +315,14 @@ export function MakeQuotationSection({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-zinc-900">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
             {editingQuotation
               ? tr(
                   `কোটেশন এডিট (${editingQuotation.quotationNumber})`,
                   `Edit Quotation (${editingQuotation.quotationNumber})`
                 )
-              : tr('মেক কোটেশন (Make Quotation)', 'Make Quotation')}
+              : tr('মেক কোটেশন', 'Make Quotation')}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-            {tr(
-              'কোটেশনে পণ্য সিলেক্ট করলে সেগুলো বিক্রয়যোগ্য স্টক থেকে বুক হয়ে কোটেশন স্টকে চলে যাবে।',
-              'Selecting products for a quotation books them from sellable stock into Quotation Stock.'
-            )}
-          </p>
         </div>
         {editingQuotation && (
           <button
@@ -346,16 +340,16 @@ export function MakeQuotationSection({
         <div className="lg:col-span-8 space-y-6">
           {/* Buyer & Rate Info */}
           <div className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="font-display text-base font-bold text-zinc-900">
-                {tr('ক্রেতা / হোলসেলারের তথ্য', 'Buyer / Wholesaler Information')}
-              </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-1">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm sm:text-base font-bold text-zinc-900 truncate">
+                  {tr('ক্রেতা / হোলসেলারের তথ্য', 'Buyer / Wholesaler Information')}
+                </h2>
+                <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-0.5 sm:p-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => setSaleType('WHOLESALE')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
+                    className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg cursor-pointer transition-colors whitespace-nowrap ${
                       saleType === 'WHOLESALE'
                         ? 'bg-[#4F46E5] text-white'
                         : 'text-zinc-600 hover:text-zinc-900'
@@ -366,7 +360,7 @@ export function MakeQuotationSection({
                   <button
                     type="button"
                     onClick={() => setSaleType('RETAIL')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
+                    className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg cursor-pointer transition-colors whitespace-nowrap ${
                       saleType === 'RETAIL'
                         ? 'bg-[#4F46E5] text-white'
                         : 'text-zinc-600 hover:text-zinc-900'
@@ -375,22 +369,22 @@ export function MakeQuotationSection({
                     {tr('খুচরা দর', 'Retail')}
                   </button>
                 </div>
-
-                <select
-                  value={wholesalerId}
-                  onChange={(e) => handleSelectPartner(e.target.value)}
-                  className="px-3 py-2 text-xs border border-zinc-200 rounded-xl bg-white focus:outline-none focus:border-[#4F46E5]"
-                >
-                  <option value="">
-                    {tr('-- হোলসেল পার্টনার বাছুন (ঐচ্ছিক) --', '-- Select Partner (Optional) --')}
-                  </option>
-                  {approvedWholesalers.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.companyName || w.name} ({w.phone || w.email})
-                    </option>
-                  ))}
-                </select>
               </div>
+
+              <select
+                value={wholesalerId}
+                onChange={(e) => handleSelectPartner(e.target.value)}
+                className="w-full sm:w-auto px-3 py-2 text-xs border border-zinc-200 rounded-xl bg-white focus:outline-none focus:border-[#4F46E5]"
+              >
+                <option value="">
+                  {tr('-- হোলসেল পার্টনার বাছুন (ঐচ্ছিক) --', '-- Select Partner (Optional) --')}
+                </option>
+                {approvedWholesalers.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.companyName || w.name} ({w.phone || w.email})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -929,6 +923,10 @@ export function QuotationListSection({
     });
   }, [quotations, search, statusFilter]);
 
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const isSearchExpanded = searchOpen || search.length > 0;
+
   const handleConfirmDelete = async (row: SaleQuotation) => {
     setDeletingId(row.id);
     try {
@@ -941,66 +939,70 @@ export function QuotationListSection({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-zinc-900">
-            {tr('কোটেশন লিস্ট (Quotation List)', 'Quotation List')}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2.5">
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-zinc-900 truncate">
+            {tr('কোটেশন লিস্ট', 'Quotation List')}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-            {tr(
-              'ক্রেতার নামের উপর ক্লিক করলে পূর্ণ কোটেশন মেনু খুলবে — ডাউনলোড, এডিট বা বিক্রি নিশ্চিত করতে পারবেন।',
-              'Click any buyer name to open the full quotation sheet to download PDF, edit items, or confirm the sale.'
-            )}
-          </p>
+          <button
+            type="button"
+            onClick={onNewQuotation}
+            className="min-h-[36px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span className="sm:hidden">{tr('মেক কোটেশন', 'New')}</span>
+            <span className="hidden sm:inline">{tr('নতুন কোটেশন তৈরি', 'New Quotation')}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onNewQuotation}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          {tr('নতুন কোটেশন তৈরি', 'New Quotation')}
-        </button>
+        <p className="text-xs sm:text-sm text-zinc-500">
+          {tr(
+            'ক্রেতার নামের উপর ক্লিক করলে পূর্ণ কোটেশন মেনু খুলবে — ডাউনলোড, এডিট বা বিক্রি নিশ্চিত করতে পারবেন।',
+            'Click any buyer name to open the full quotation sheet to download PDF, edit items, or confirm the sale.'
+          )}
+        </p>
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <p className="text-xs text-zinc-500">{tr('অ্যাক্টিভ কোটেশন', 'Active Quotations')}</p>
-          <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums mt-1">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-center sm:text-left min-w-0">
+          <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+            {tr('অ্যাক্টিভ', 'Active')}
+          </p>
+          <p className="font-mono text-base sm:text-2xl font-bold text-[#4F46E5] tabular-nums mt-0.5 sm:mt-1">
             {stats.activeCount}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <p className="text-xs text-zinc-500">
-            {tr('কোটেশনে বুকড স্টক', 'Booked Quotation Stock')}
+        <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-center sm:text-left min-w-0">
+          <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+            {tr('বুকড স্টক', 'Booked Stock')}
           </p>
-          <p className="font-mono text-2xl font-bold text-amber-600 tabular-nums mt-1">
-            {stats.activePairs} {tr('জোড়া', 'pairs')}
+          <p className="font-mono text-base sm:text-2xl font-bold text-amber-600 tabular-nums mt-0.5 sm:mt-1 whitespace-nowrap">
+            {stats.activePairs}{' '}
+            <span className="text-[10px] sm:text-sm font-semibold">{tr('জোড়া', 'pairs')}</span>
           </p>
-          <p className="text-[11px] font-mono text-zinc-500 mt-0.5 tabular-nums">
+          <p className="hidden sm:block text-[11px] font-mono text-zinc-500 mt-0.5 tabular-nums">
             {tr('মোট মূল্য:', 'Value:')} {formatBDT(stats.activeValue)}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-4">
-          <p className="text-xs text-zinc-500">
-            {tr('কোটেশন থেকে বিক্রি সম্পন্ন', 'Converted to Sale')}
+        <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-center sm:text-left min-w-0">
+          <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+            {tr('বিক্রি সম্পন্ন', 'Converted')}
           </p>
-          <p className="font-mono text-2xl font-bold text-emerald-700 tabular-nums mt-1">
+          <p className="font-mono text-base sm:text-2xl font-bold text-emerald-700 tabular-nums mt-0.5 sm:mt-1">
             {stats.convertedCount}
           </p>
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      {/* Filter & Expandable Search Bar (single row) */}
+      <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
           {(['ALL', 'ACTIVE', 'CONVERTED'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setStatusFilter(tab)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+              className={`px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 statusFilter === tab
                   ? 'bg-[#4F46E5] text-white'
                   : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-50'
@@ -1009,21 +1011,69 @@ export function QuotationListSection({
               {tab === 'ALL'
                 ? tr('সব', 'All')
                 : tab === 'ACTIVE'
-                ? tr('বুকড / অ্যাক্টিভ', 'Active / Booked')
+                ? tr('বুকড / অ্যাক্টিভ', 'Active')
                 : tr('বিক্রি সম্পন্ন', 'Converted')}
             </button>
           ))}
         </div>
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={tr(
-            'ক্রেতার নাম, ফোন বা কোটেশন নং খুঁজুন...',
-            'Search buyer, phone, or quotation #...'
-          )}
-          className="w-full sm:w-72 px-3.5 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-        />
+
+        <div
+          className={`absolute right-0 top-1/2 -translate-y-1/2 z-20 flex items-center h-9 sm:h-[38px] overflow-hidden border transition-all duration-500 ease-out ${
+            isSearchExpanded
+              ? 'w-full sm:w-72 lg:w-80 rounded-xl bg-white border-[#4F46E5]/50 ring-2 ring-[#4F46E5]/15 shadow-xs'
+              : 'w-9 rounded-full bg-zinc-50 hover:bg-[#EEF0FF] border-zinc-200 hover:border-[#4F46E5]/30'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              if (!isSearchExpanded) {
+                setSearchOpen(true);
+                setTimeout(() => searchInputRef.current?.focus(), 60);
+              } else {
+                searchInputRef.current?.focus();
+              }
+            }}
+            title={tr('খুঁজুন', 'Search')}
+            aria-label={tr('খুঁজুন', 'Search')}
+            className={`w-9 h-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+              isSearchExpanded ? 'text-[#4F46E5]' : 'text-zinc-600 hover:text-[#4F46E5]'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={tr(
+              'ক্রেতার নাম, ফোন বা কোটেশন নং খুঁজুন...',
+              'Search buyer, phone, or quotation #...'
+            )}
+            tabIndex={isSearchExpanded ? 0 : -1}
+            className={`flex-1 min-w-0 h-full bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 outline-none transition-opacity duration-300 ${
+              isSearchExpanded ? 'opacity-100 pr-1' : 'opacity-0 pointer-events-none w-0 p-0'
+            }`}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setSearchOpen(false);
+            }}
+            tabIndex={isSearchExpanded ? 0 : -1}
+            title={tr('বন্ধ করুন', 'Close')}
+            aria-label={tr('বন্ধ করুন', 'Close')}
+            className={`h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center shrink-0 cursor-pointer transition-all duration-300 ${
+              isSearchExpanded
+                ? 'w-7 mr-1.5 opacity-100'
+                : 'w-0 mr-0 opacity-0 pointer-events-none overflow-hidden'
+            }`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* List Container */}
@@ -1087,44 +1137,77 @@ export function QuotationListSection({
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onOpenQuotation(q, false)}
-                      className="px-2.5 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      {tr('দেখুন', 'View')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => downloadQuotationPdf(q, shopSettings)}
-                      className="px-2.5 py-1.5 text-xs font-medium bg-[#EEF0FF] hover:bg-[#dfe2ff] text-[#4F46E5] rounded-lg cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      PDF
-                    </button>
-                    {isActive && (
-                      <>
+                  {canDelete && confirmDeleteId === q.id ? (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={deletingId === q.id}
+                        onClick={() => handleConfirmDelete(q)}
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer"
+                      >
+                        {deletingId === q.id
+                          ? tr('মুছছে...', 'Deleting...')
+                          : tr('নিশ্চিত মুছুন', 'Confirm')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs font-semibold text-zinc-600 bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer"
+                      >
+                        {tr('না', 'Cancel')}
+                      </button>
+                    </div>
+                  ) : isActive ? (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenQuotation(q, false)}
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {tr('দেখুন', 'View')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditQuotation(q)}
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs font-medium bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        {tr('এডিট', 'Edit')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenQuotation(q, true)}
+                        className={`${
+                          canDelete ? '' : 'col-span-2'
+                        } w-full min-h-[38px] px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        {tr('সেল করুন', 'Sale')}
+                      </button>
+                      {canDelete && (
                         <button
                           type="button"
-                          onClick={() => onEditQuotation(q)}
-                          className="px-2.5 py-1.5 text-xs font-medium bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg cursor-pointer inline-flex items-center gap-1"
+                          onClick={() => setConfirmDeleteId(q.id)}
+                          className="w-full min-h-[38px] px-3 py-1.5 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
-                          {tr('এডিট', 'Edit')}
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {tr('বাতিল', 'Delete')}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onOpenQuotation(q, true)}
-                          className="px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          {tr('সেল করুন', 'Sale')}
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenQuotation(q, false)}
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {tr('দেখুন', 'View')}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -1259,25 +1342,17 @@ export function QuotationListSection({
                             </button>
                           </div>
                         ) : (
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onOpenQuotation(q, false)}
-                              title={tr('পূর্ণ কোটেশন দেখুন', 'View Quotation')}
-                              className="w-8 h-8 inline-flex items-center justify-center text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => downloadQuotationPdf(q, shopSettings)}
-                              title={tr('মেনু / PDF ডাউনলোড', 'Download PDF')}
-                              className="w-8 h-8 inline-flex items-center justify-center text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                            {isActive && (
-                              <>
+                          <div className="inline-flex flex-col items-end gap-1.5">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onOpenQuotation(q, false)}
+                                title={tr('পূর্ণ কোটেশন দেখুন', 'View Quotation')}
+                                className="w-8 h-8 inline-flex items-center justify-center text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
+                              {isActive && (
                                 <button
                                   type="button"
                                   onClick={() => onEditQuotation(q)}
@@ -1286,26 +1361,28 @@ export function QuotationListSection({
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
+                              )}
+                              {isActive && canDelete && (
                                 <button
                                   type="button"
-                                  onClick={() => onOpenQuotation(q, true)}
-                                  title={tr('বিক্রি নিশ্চিত করুন', 'Confirm Sale')}
-                                  className="h-8 px-2.5 inline-flex items-center gap-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                                  onClick={() => setConfirmDeleteId(q.id)}
+                                  title={tr('কোটেশন বাতিল / ডিলিট', 'Cancel & Delete')}
+                                  className="w-8 h-8 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
                                 >
-                                  <ShoppingBag className="w-3.5 h-3.5" />
-                                  <span>{tr('Sale', 'Sale')}</span>
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                                {canDelete && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(q.id)}
-                                    title={tr('কোটেশন বাতিল / ডিলিট', 'Cancel & Delete')}
-                                    className="w-8 h-8 inline-flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </>
+                              )}
+                            </div>
+                            {isActive && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenQuotation(q, true)}
+                                title={tr('বিক্রি নিশ্চিত করুন', 'Confirm Sale')}
+                                className="w-full h-8 px-3 inline-flex items-center justify-center gap-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                              >
+                                <ShoppingBag className="w-3.5 h-3.5" />
+                                <span>{tr('সেল করুন', 'Sale')}</span>
+                              </button>
                             )}
                           </div>
                         )}

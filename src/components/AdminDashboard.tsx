@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BadgeCheck,
   BarChart3,
@@ -12,6 +13,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
@@ -46,7 +48,9 @@ import {
   Sparkles,
   Store,
   Sun,
+  Tag,
   Trash2,
+  TrendingDown,
   TrendingUp,
   Truck,
   Upload,
@@ -252,6 +256,81 @@ function isUnsizedValue(sz?: string | null): boolean {
 
 function formatSizeLabel(sz?: string | null): string {
   return isUnsizedValue(sz) ? '—' : sz!.trim();
+}
+
+function ExpandableSearch({
+  value,
+  onChange,
+  placeholder,
+  expandedWidthClass = 'w-full sm:w-72 lg:w-80',
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  placeholder: string;
+  expandedWidthClass?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const isExpanded = open || value.length > 0;
+
+  return (
+    <div
+      className={`absolute right-0 top-1/2 -translate-y-1/2 z-20 flex items-center h-9 sm:h-[38px] overflow-hidden border transition-all duration-500 ease-out ${
+        isExpanded
+          ? `${expandedWidthClass} rounded-xl bg-white border-[#4F46E5]/50 ring-2 ring-[#4F46E5]/15 shadow-xs`
+          : 'w-9 rounded-full bg-zinc-50 hover:bg-[#EEF0FF] border-zinc-200 hover:border-[#4F46E5]/30'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          if (!isExpanded) {
+            setOpen(true);
+            setTimeout(() => inputRef.current?.focus(), 60);
+          } else {
+            inputRef.current?.focus();
+          }
+        }}
+        title="Search"
+        aria-label="Search"
+        className={`w-9 h-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+          isExpanded ? 'text-[#4F46E5]' : 'text-zinc-600 hover:text-[#4F46E5]'
+        }`}
+      >
+        <Search className="w-4 h-4" />
+      </button>
+
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        tabIndex={isExpanded ? 0 : -1}
+        className={`flex-1 min-w-0 h-full bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 outline-none transition-opacity duration-300 ${
+          isExpanded ? 'opacity-100 pr-1' : 'opacity-0 pointer-events-none w-0 p-0'
+        }`}
+      />
+
+      <button
+        type="button"
+        onClick={() => {
+          onChange('');
+          setOpen(false);
+        }}
+        tabIndex={isExpanded ? 0 : -1}
+        title="Close"
+        aria-label="Close"
+        className={`h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center shrink-0 cursor-pointer transition-all duration-300 ${
+          isExpanded
+            ? 'w-7 mr-1.5 opacity-100'
+            : 'w-0 mr-0 opacity-0 pointer-events-none overflow-hidden'
+        }`}
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
 }
 
 function formatDatePart(iso?: string | null): string {
@@ -484,6 +563,11 @@ export function AdminDashboard({
   const [hoveredChartIdx, setHoveredChartIdx] = useState<number | null>(null);
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
+  const [ledgerSearchOpen, setLedgerSearchOpen] = useState(false);
+  const ledgerSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const [ledgerTypeFilter, setLedgerTypeFilter] = useState<'ALL' | 'CREDIT' | 'DEBIT'>('ALL');
+  const [ledgerDateFilter, setLedgerDateFilter] = useState('');
+  const [showLedgerDateInput, setShowLedgerDateInput] = useState(false);
   const [staffSearch, setStaffSearch] = useState('');
   const [singleSaleSearch, setSingleSaleSearch] = useState('');
   const [wholesaleSaleSearch, setWholesaleSaleSearch] = useState('');
@@ -818,6 +902,50 @@ export function AdminDashboard({
   const [draftSidebarOrder, setDraftSidebarOrder] = useState<SidebarMenuItemId[]>(() =>
     normalizeSidebarMenuOrder(shopSettings.pageVisibility?.sidebarOrder)
   );
+  const [settingsCollapsed, setSettingsCollapsed] = useState<{
+    shopLogo: boolean;
+    shopInfo: boolean;
+    pages: boolean;
+    sidebarOrder: boolean;
+    livePreview: boolean;
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('lmshoes_settings_collapsed');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          shopLogo: Boolean(parsed?.shopLogo),
+          shopInfo: Boolean(parsed?.shopInfo),
+          pages: Boolean(parsed?.pages),
+          sidebarOrder: Boolean(parsed?.sidebarOrder),
+          livePreview: Boolean(parsed?.livePreview),
+        };
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+    return {
+      shopLogo: false,
+      shopInfo: false,
+      pages: false,
+      sidebarOrder: false,
+      livePreview: false,
+    };
+  });
+
+  const toggleSettingsSection = (
+    key: 'shopLogo' | 'shopInfo' | 'pages' | 'sidebarOrder' | 'livePreview'
+  ) => {
+    setSettingsCollapsed((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('lmshoes_settings_collapsed', JSON.stringify(next));
+      } catch {
+        // ignore localStorage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setCfgShopName(shopSettings.shopName || '');
@@ -1878,14 +2006,62 @@ export function AdminDashboard({
 
   const filteredLedger = useMemo(() => {
     const q = ledgerSearch.trim().toLowerCase();
-    if (!q) return ledgerData.entries;
-    return ledgerData.entries.filter(
-      (e) =>
+    return ledgerData.entries.filter((e) => {
+      if (ledgerTypeFilter === 'CREDIT' && !(e.credit > 0)) return false;
+      if (ledgerTypeFilter === 'DEBIT' && !(e.debit > 0)) return false;
+      if (ledgerDateFilter) {
+        const d = new Date(e.createdAt);
+        const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+          d.getDate()
+        ).padStart(2, '0')}`;
+        if (ymd !== ledgerDateFilter) return false;
+      }
+      if (!q) return true;
+      return (
         e.description.toLowerCase().includes(q) ||
         e.invoiceNo.toLowerCase().includes(q) ||
         new Date(e.createdAt).toLocaleDateString('en-GB').includes(q)
-    );
-  }, [ledgerData.entries, ledgerSearch]);
+      );
+    });
+  }, [ledgerData.entries, ledgerSearch, ledgerTypeFilter, ledgerDateFilter]);
+
+  const ledgerSparklines = useMemo(() => {
+    const buildPath = (values: number[]) => {
+      const series =
+        values.length >= 2
+          ? values
+          : values.length === 1
+            ? [0, values[0] * 0.4, values[0]]
+            : [12, 22, 16, 28, 20, 32];
+      const maxVal = Math.max(...series, 1);
+      const minVal = Math.min(...series, 0);
+      const span = Math.max(maxVal - minVal, 1);
+      const w = 120;
+      const h = 42;
+      const padY = 5;
+      const pts = series.map((val, idx) => {
+        const x = (idx / Math.max(series.length - 1, 1)) * w;
+        const y = h - padY - ((val - minVal) / span) * (h - padY * 2);
+        return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+      });
+      let d = `M ${pts[0].x} ${pts[0].y}`;
+      for (let i = 1; i < pts.length; i++) {
+        const prev = pts[i - 1];
+        const curr = pts[i];
+        const cx = ((prev.x + curr.x) / 2).toFixed(1);
+        d += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
+      }
+      return d;
+    };
+
+    const ordered = [...ledgerData.entries].reverse();
+    const debitVals = ordered.filter((e) => e.debit > 0).slice(-8).map((e) => e.debit);
+    const creditVals = ordered.filter((e) => e.credit > 0).slice(-8).map((e) => e.credit);
+    return {
+      debitPath: buildPath(debitVals),
+      creditPath: buildPath(creditVals),
+    };
+  }, [ledgerData.entries]);
 
   const expenseStats = useMemo(() => {
     const now = new Date();
@@ -4137,31 +4313,8 @@ export function AdminDashboard({
       </div>
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 sm:max-w-sm">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={wholesaleOrderSearch}
-              onChange={(e) => setWholesaleOrderSearch(e.target.value)}
-              placeholder={tr(
-                'অর্ডার নং, হোলসেলার, মোবাইল বা জুতা খুঁজুন...',
-                'Search order #, wholesaler, phone, or product...'
-              )}
-              className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-            />
-            {wholesaleOrderSearch && (
-              <button
-                type="button"
-                onClick={() => setWholesaleOrderSearch('')}
-                aria-label={tr('খোঁজ মুছুন', 'Clear search')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex items-center justify-between gap-2 min-h-[40px] pr-11">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <select
               value={wholesaleOrderStatusFilter}
               onChange={(e) =>
@@ -4176,7 +4329,7 @@ export function AdminDashboard({
                     | 'CANCELLED'
                 )
               }
-              className="min-h-[40px] sm:min-h-[38px] px-3 py-1.5 text-xs border border-zinc-200 rounded-xl bg-white"
+              className="min-h-[36px] px-3 py-1 text-xs border border-zinc-200 rounded-xl bg-white"
             >
               <option value="ALL">{tr('সকল স্ট্যাটাস', 'All Statuses')}</option>
               <option value="PENDING">{tr('অপেক্ষমাণ (Pending)', 'Pending')}</option>
@@ -4186,13 +4339,21 @@ export function AdminDashboard({
               <option value="PARTIAL_RETURN">{tr('আংশিক রিটার্ন', 'Partial Return')}</option>
               <option value="CANCELLED">{tr('বাতিল (Cancelled)', 'Cancelled')}</option>
             </select>
-            <span className="text-xs text-zinc-500">
+            <span className="text-xs text-zinc-500 whitespace-nowrap">
               {tr('মোট:', 'Total:')}{' '}
               <strong className="font-mono text-[#4F46E5]">
                 {wholesaleOnlineOrders.length}
               </strong>
             </span>
           </div>
+          <ExpandableSearch
+            value={wholesaleOrderSearch}
+            onChange={setWholesaleOrderSearch}
+            placeholder={tr(
+              'অর্ডার নং, হোলসেলার, মোবাইল বা জুতা খুঁজুন...',
+              'Search order #, wholesaler, phone, or product...'
+            )}
+          />
         </div>
 
         {/* Mobile Wholesale Order Cards */}
@@ -5335,8 +5496,8 @@ export function AdminDashboard({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto">
-        {/* Mobile Top Bar: Brand on left, Notification Bell + Bars on right */}
-        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-zinc-200 px-3.5 h-14 flex items-center justify-between gap-3">
+        {/* Mobile Top Bar: Fixed at top when scrolling */}
+        <header className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-b border-zinc-200 px-3.5 h-14 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => selectSection(defaultLandingSection)}
@@ -5713,7 +5874,7 @@ export function AdminDashboard({
           </div>
         </header>
 
-        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:py-6 space-y-6">
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 pt-[72px] pb-24 lg:py-6 space-y-6">
           {toast && (
             <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm rounded-xl flex items-center justify-between">
               <span>{toast}</span>
@@ -5761,15 +5922,6 @@ export function AdminDashboard({
             const todayOrdersCount = orders.filter(
               (o) => o.status !== 'CANCELLED' && (o.createdAt || '').slice(0, 10) === todayKey
             ).length;
-            const shortTodayLabel = new Date().toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: 'short',
-            });
-            const todayLabel = new Date().toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: 'short',
-              year: 'numeric',
-            });
             const currentMonthYear = new Date().toLocaleDateString('en-GB', {
               month: 'long',
               year: 'numeric',
@@ -5799,14 +5951,9 @@ export function AdminDashboard({
             const salesPaths = buildSmoothAreaPaths(salesPoints, baselineY);
             const profitPaths = buildSmoothAreaPaths(profitPoints, baselineY);
 
-            const profitMarginRing = Math.max(0, Math.min(100, Math.round(marginRate)));
-            const ringR = 22;
-            const ringC = 2 * Math.PI * ringR;
-            const ringOffset = ringC - (profitMarginRing / 100) * ringC;
-
             return (
               <div className="space-y-4 sm:space-y-5">
-                {/* Header & Quick Actions Row */}
+                {/* Header Row */}
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
                   <div>
                     <h1 className="font-display text-xl sm:text-[26px] font-bold text-zinc-900 tracking-tight">
@@ -5818,45 +5965,6 @@ export function AdminDashboard({
                         'Real-time overview of your footwear sales, inventory, and profit performance'
                       )}
                     </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 sm:gap-2.5 flex-nowrap overflow-x-auto no-scrollbar">
-                    <div className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl bg-white border border-zinc-200 text-[11px] sm:text-xs font-medium text-zinc-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                      <Calendar className="w-3.5 h-3.5 text-[#4F46E5] shrink-0" />
-                      <span className="sm:hidden">{shortTodayLabel}</span>
-                      <span className="hidden sm:inline">
-                        {tr('আজ:', 'Today:')} {todayLabel}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => loadAllAdmin(false)}
-                      disabled={loading}
-                      title={tr('রিফ্রেশ করুন', 'Refresh Data')}
-                      className="min-h-[34px] w-[34px] sm:min-h-[38px] sm:w-[38px] rounded-xl bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-600 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${loading ? 'animate-spin' : ''}`} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectSection('single-sale')}
-                      className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#6366F1] hover:brightness-105 text-white text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 cursor-pointer transition-all"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                      <span className="sm:hidden">{tr('নতুন বিক্রি', 'New Sale')}</span>
-                      <span className="hidden sm:inline">{tr('নতুন বিক্রি (New Sale)', 'New Sale')}</span>
-                    </button>
-                    {isAddProductPageVisible && (
-                      <button
-                        type="button"
-                        onClick={() => selectSection('add-product')}
-                        className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-white border border-zinc-200 hover:border-[#4F46E5] hover:text-[#4F46E5] text-zinc-800 text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="sm:hidden">{tr('পণ্য যোগ', 'Add')}</span>
-                        <span className="hidden sm:inline">{tr('পণ্য যোগ (Add Product)', 'Add Product')}</span>
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -6227,111 +6335,76 @@ export function AdminDashboard({
                       </svg>
                     </div>
 
-                    {/* Footer Financial Rings Strip */}
-                    <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-4">
-                      <div className="flex flex-wrap items-center gap-4 sm:gap-5">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-8 h-8 rounded-full border-2 border-[#4F46E5] bg-indigo-50 text-[#4F46E5] font-mono text-[10px] font-bold flex items-center justify-center">
-                            {ringPercentages.salesPct}%
-                          </span>
-                          <div>
-                            <p className="font-mono text-xs font-bold text-zinc-900 tabular-nums">
-                              {formatBDT(totalSales)}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {tr('মোট বিক্রি', 'Total Sales')}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-8 h-8 rounded-full border-2 border-amber-500 bg-amber-50 text-amber-700 font-mono text-[10px] font-bold flex items-center justify-center">
-                            {ringPercentages.cogsPct}%
-                          </span>
-                          <div>
-                            <p className="font-mono text-xs font-bold text-amber-700 tabular-nums">
-                              {formatBDT(totalCostOfGoods)}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {tr('পণ্যের ক্রয়মূল্য', 'Product COGS')}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-8 h-8 rounded-full border-2 border-rose-500 bg-rose-50 text-rose-600 font-mono text-[10px] font-bold flex items-center justify-center">
-                            {ringPercentages.expPct}%
-                          </span>
-                          <div>
-                            <p className="font-mono text-xs font-bold text-rose-600 tabular-nums">
-                              {formatBDT(totalExpenses)}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {tr('মোট খরচ', 'Expenses')}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`w-8 h-8 rounded-full border-2 font-mono text-[10px] font-bold flex items-center justify-center ${
-                              netProfit >= 0
-                                ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                                : 'border-rose-500 bg-rose-50 text-rose-600'
-                            }`}
-                          >
-                            {ringPercentages.profitPct}%
-                          </span>
-                          <div>
-                            <p
-                              className={`font-mono text-xs font-bold tabular-nums ${
-                                netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                              }`}
-                            >
-                              {formatBDT(netProfit)}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {tr('নিট লাভ', 'Net Profit')}
-                            </p>
-                          </div>
+                    {/* Footer Financial Summary Cards */}
+                    <div className="pt-3.5 border-t border-zinc-100 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 w-full">
+                      <div className="rounded-xl p-2.5 sm:p-3 bg-indigo-50/70 border border-indigo-200/75 flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full border-2 border-[#4F46E5] bg-white text-[#4F46E5] font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                          {ringPercentages.salesPct}%
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs sm:text-[13px] font-bold text-zinc-900 tabular-nums truncate">
+                            {formatBDT(totalSales)}
+                          </p>
+                          <p className="text-[11px] text-zinc-600 truncate">
+                            {tr('মোট বিক্রি', 'Total Sales')}
+                          </p>
                         </div>
                       </div>
 
-                      {/* Right Net Profit Margin Mini Ring */}
-                      <div className="flex items-center gap-3">
-                        <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
-                          <svg className="w-12 h-12 -rotate-90" viewBox="0 0 56 56">
-                            <circle
-                              cx="28"
-                              cy="28"
-                              r={ringR}
-                              fill="none"
-                              stroke="#E4E4E7"
-                              strokeWidth="5"
-                            />
-                            <circle
-                              cx="28"
-                              cy="28"
-                              r={ringR}
-                              fill="none"
-                              stroke={netProfit >= 0 ? '#10B981' : '#EF4444'}
-                              strokeWidth="5"
-                              strokeDasharray={ringC}
-                              strokeDashoffset={ringOffset}
-                              strokeLinecap="round"
-                            />
-                          </svg>
+                      <div className="rounded-xl p-2.5 sm:p-3 bg-amber-50/70 border border-amber-200/75 flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full border-2 border-amber-500 bg-white text-amber-700 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                          {ringPercentages.cogsPct}%
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs sm:text-[13px] font-bold text-amber-700 tabular-nums truncate">
+                            {formatBDT(totalCostOfGoods)}
+                          </p>
+                          <p className="text-[11px] text-zinc-600 truncate">
+                            {tr('পণ্যের ক্রয়মূল্য', 'Product COGS')}
+                          </p>
                         </div>
-                        <div>
+                      </div>
+
+                      <div className="rounded-xl p-2.5 sm:p-3 bg-rose-50/70 border border-rose-200/75 flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full border-2 border-rose-500 bg-white text-rose-600 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                          {ringPercentages.expPct}%
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs sm:text-[13px] font-bold text-rose-600 tabular-nums truncate">
+                            {formatBDT(totalExpenses)}
+                          </p>
+                          <p className="text-[11px] text-zinc-600 truncate">
+                            {tr('মোট খরচ', 'Expenses')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div
+                        className={`rounded-xl p-2.5 sm:p-3 border flex items-center gap-2.5 min-w-0 ${
+                          netProfit >= 0
+                            ? 'bg-emerald-50/70 border-emerald-200/75'
+                            : 'bg-rose-50/70 border-rose-200/75'
+                        }`}
+                      >
+                        <span
+                          className={`w-8 h-8 rounded-full border-2 bg-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                            netProfit >= 0
+                              ? 'border-emerald-500 text-emerald-700'
+                              : 'border-rose-500 text-rose-600'
+                          }`}
+                        >
+                          {ringPercentages.profitPct}%
+                        </span>
+                        <div className="min-w-0">
                           <p
-                            className={`font-mono text-sm font-bold tabular-nums ${
+                            className={`font-mono text-xs sm:text-[13px] font-bold tabular-nums truncate ${
                               netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
                             }`}
                           >
-                            {marginRate}%
+                            {formatBDT(netProfit)}
                           </p>
-                          <p className="text-[11px] text-zinc-500">
-                            {tr('নিট লাভ মার্জিন', 'Profit Margin')}
+                          <p className="text-[11px] text-zinc-600 truncate">
+                            {tr('নিট লাভ', 'Net Profit')}
                           </p>
                         </div>
                       </div>
@@ -6493,58 +6566,65 @@ export function AdminDashboard({
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDashStockFilter('ALL')}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                          dashStockFilter === 'ALL'
-                            ? 'bg-[#EEF0FF] text-[#4F46E5] border border-indigo-200'
-                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                        }`}
-                      >
-                        {tr('সব পণ্য', 'All')} ({inventory.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDashStockFilter('LOW')}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                          dashStockFilter === 'LOW'
-                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                        }`}
-                      >
-                        {tr('কম স্টক', 'Low Stock')} ({lowStockCount})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDashStockFilter('OK')}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-                          dashStockFilter === 'OK'
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                        }`}
-                      >
-                        {tr('পর্যাপ্ত স্টক', 'Healthy')} ({okStockCount})
-                      </button>
-
-                      <div className="relative w-full sm:w-56">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={stockSearch}
-                          onChange={(e) => setStockSearch(e.target.value)}
-                          placeholder={tr('নাম বা SKU লিখে খুঁজুন...', 'Search name or SKU...')}
-                          className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                        />
+                    <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setDashStockFilter('ALL')}
+                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            dashStockFilter === 'ALL'
+                              ? 'bg-[#EEF0FF] text-[#4F46E5] border border-indigo-200'
+                              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                          }`}
+                        >
+                          {tr('সব পণ্য', 'All')} ({inventory.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDashStockFilter('LOW')}
+                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            dashStockFilter === 'LOW'
+                              ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                          }`}
+                        >
+                          {tr('কম স্টক', 'Low Stock')} ({lowStockCount})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDashStockFilter('OK')}
+                          className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            dashStockFilter === 'OK'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                          }`}
+                        >
+                          {tr('পর্যাপ্ত স্টক', 'Healthy')} ({okStockCount})
+                        </button>
                       </div>
+
+                      <ExpandableSearch
+                        value={stockSearch}
+                        onChange={setStockSearch}
+                        placeholder={tr('নাম বা SKU লিখে খুঁজুন...', 'Search name or SKU...')}
+                        expandedWidthClass="w-full sm:w-64 lg:w-72"
+                      />
                     </div>
                   </div>
 
                   {/* Mobile Cards */}
-                  <div className="md:hidden divide-y divide-zinc-100">
+                  <div className="md:hidden divide-y divide-zinc-100 rounded-xl overflow-hidden border border-zinc-100">
                     {dashboardStockPreview.slice(0, 12).map((row) => (
-                      <div key={row.id} className="py-3.5 space-y-2">
+                      <div
+                        key={row.id}
+                        className={`py-3 px-2.5 space-y-2 transition-colors ${
+                          row.availableQty <= 0
+                            ? 'bg-rose-50/85'
+                            : row.isLowStock
+                            ? 'bg-amber-50/75'
+                            : 'bg-white'
+                        }`}
+                      >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
                             {row.imageUrl ? (
@@ -6573,32 +6653,30 @@ export function AdminDashboard({
                             </div>
                           </div>
                           <span
-                            className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold shrink-0 ${
+                            className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-bold shrink-0 whitespace-nowrap ${
                               row.availableQty <= 0
-                                ? 'bg-rose-50 text-rose-700'
+                                ? 'bg-rose-100/80 text-rose-700'
                                 : row.isLowStock
-                                ? 'bg-amber-50 text-amber-800'
+                                ? 'bg-amber-100/80 text-amber-800'
                                 : 'bg-emerald-50 text-emerald-700'
                             }`}
                           >
                             {row.availableQty} {tr('জোড়া', 'pairs')}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="text-xs font-mono text-zinc-600">
-                            {tr('খুচরা', 'Retail')}: {formatBDT(row.retailPrice)} ·{' '}
-                            {tr('পাইকারি', 'Wholesale')}: {formatBDT(row.wholesalePrice)}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustRow(row);
-                              setAdjustDelta(20);
-                            }}
-                            className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-[#4F46E5] bg-[#EEF0FF] rounded-lg cursor-pointer shrink-0"
-                          >
-                            + {tr('স্টক যোগ', 'Add Stock')}
-                          </button>
+                        <div className="flex items-center justify-between gap-2 text-xs font-mono text-zinc-600 whitespace-nowrap pt-0.5">
+                          <span>
+                            {tr('খুচরা', 'Retail')}:{' '}
+                            <strong className="font-semibold text-zinc-900">
+                              {formatBDT(row.retailPrice)}
+                            </strong>
+                          </span>
+                          <span>
+                            {tr('পাইকারি', 'Wholesale')}:{' '}
+                            <strong className="font-semibold text-zinc-800">
+                              {formatBDT(row.wholesalePrice)}
+                            </strong>
+                          </span>
                         </div>
                       </div>
                     ))}
@@ -6622,14 +6700,20 @@ export function AdminDashboard({
                           <th className="py-2.5 px-3 font-medium text-right">
                             {tr('স্টক স্ট্যাটাস', 'Stock Status')}
                           </th>
-                          <th className="py-2.5 px-3 font-medium text-right">
-                            {tr('অ্যাকশন', 'Action')}
-                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100">
                         {dashboardStockPreview.slice(0, 12).map((row) => (
-                          <tr key={row.id} className="hover:bg-zinc-50/80 transition-colors">
+                          <tr
+                            key={row.id}
+                            className={`transition-colors ${
+                              row.availableQty <= 0
+                                ? 'bg-rose-50/85 hover:bg-rose-100/70'
+                                : row.isLowStock
+                                ? 'bg-amber-50/75 hover:bg-amber-100/65'
+                                : 'hover:bg-zinc-50/80'
+                            }`}
+                          >
                             <td className="py-2.5 px-3">
                               <div className="flex items-center gap-3">
                                 {row.imageUrl ? (
@@ -6668,11 +6752,11 @@ export function AdminDashboard({
                             </td>
                             <td className="py-2.5 px-3 text-right">
                               <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums whitespace-nowrap ${
                                   row.availableQty <= 0
-                                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    ? 'bg-rose-100/80 text-rose-700 border border-rose-200'
                                     : row.isLowStock
-                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    ? 'bg-amber-100/80 text-amber-800 border border-amber-200'
                                     : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 }`}
                               >
@@ -6686,20 +6770,7 @@ export function AdminDashboard({
                                   }`}
                                 />
                                 {row.availableQty} {tr('জোড়া', 'pairs')}
-                                {row.isLowStock ? ` · ${tr('কম স্টক', 'Low')}` : ''}
                               </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAdjustRow(row);
-                                  setAdjustDelta(20);
-                                }}
-                                className="px-3 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-xl cursor-pointer transition-colors"
-                              >
-                                + {tr('স্টক যোগ', 'Add Stock')}
-                              </button>
                             </td>
                           </tr>
                         ))}
@@ -7195,18 +7266,19 @@ export function AdminDashboard({
           {/* ================= 3. INVENTORY LIST ================= */}
           {section === 'inventory' && (
             <div className="space-y-5 sm:space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                  {tr('ইনভেন্টরি লিস্ট (Inventory List)', 'Inventory List')}
+              <div className="relative flex items-center justify-between gap-3 min-h-[40px]">
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 truncate pr-11 sm:pr-0">
+                  {tr('ইনভেন্টরি লিস্ট', 'Inventory List')}
                 </h1>
-                <div className="flex items-center gap-2.5 w-full sm:w-auto">
-                  <input
-                    type="text"
-                    value={stockSearch}
-                    onChange={(e) => setStockSearch(e.target.value)}
-                    placeholder={tr('মডেল বা SKU খুঁজুন...', 'Search model or SKU...')}
-                    className="flex-1 sm:w-56 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs bg-white border border-zinc-200 rounded-xl"
-                  />
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="relative w-9 h-9 sm:h-[38px]">
+                    <ExpandableSearch
+                      value={stockSearch}
+                      onChange={setStockSearch}
+                      placeholder={tr('মডেল বা SKU খুঁজুন...', 'Search model or SKU...')}
+                      expandedWidthClass="w-[calc(100vw-2.25rem)] max-w-[340px] sm:w-72 lg:w-80"
+                    />
+                  </div>
                   {canManageAllOps && (
                     <button
                       type="button"
@@ -7215,7 +7287,7 @@ export function AdminDashboard({
                           isAddProductPageVisible ? 'add-product' : 'supplier-purchase'
                         )
                       }
-                      className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                      className="hidden sm:inline-flex items-center justify-center min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {tr('+ নতুন পণ্য', '+ New Product')}
                     </button>
@@ -7238,21 +7310,15 @@ export function AdminDashboard({
                           <div className="min-w-0">
                             <p className="font-mono text-[11px] text-zinc-400">
                               {formatDatePart(row.productCreatedAt)}
-                              {formatTimePart(row.productCreatedAt)
-                                ? ` · ${formatTimePart(row.productCreatedAt)}`
-                                : ''}
                             </p>
                             <p className="font-semibold text-sm text-zinc-900">
                               {row.productTitle}
                             </p>
                             <p className="text-xs text-zinc-500">
                               {row.gender} · {row.category} · {row.color}
-                              {row.supplierName
-                                ? ` · ${tr('সাপ্লায়ার', 'Supplier')}: ${row.supplierName}`
-                                : ''}
                             </p>
                             <p className="font-mono text-xs text-zinc-500 mt-0.5">
-                              {row.sku} · {tr('বিক্রয়', 'Sold')}:{' '}
+                              {tr('বিক্রয়', 'Sold')}:{' '}
                               <span className="font-semibold text-zinc-700">
                                 {row.soldQty ?? 0} {tr('জোড়া', 'pairs')}
                               </span>
@@ -7283,14 +7349,27 @@ export function AdminDashboard({
                           </div>
                         </div>
                         <div className="flex items-center justify-between gap-2 pt-1">
-                          <div className="text-xs font-mono text-zinc-600">
+                          <div className="text-xs font-mono text-zinc-600 space-y-0.5">
                             {canSeeCostPrice && (
-                              <>
-                                {tr('ক্রয়', 'Cost')} {formatBDT(row.costPrice || 0)} ·{' '}
-                              </>
+                              <p>
+                                {tr('ক্রয়', 'Cost')}:{' '}
+                                <span className="font-semibold text-zinc-800">
+                                  {formatBDT(row.costPrice || 0)}
+                                </span>
+                              </p>
                             )}
-                            {tr('খুচরা', 'Retail')} {formatBDT(row.retailPrice)} ·{' '}
-                            {tr('পাইকারি', 'Wholesale')} {formatBDT(row.wholesalePrice)}
+                            <p>
+                              {tr('খুচরা', 'Retail')}:{' '}
+                              <span className="font-semibold text-zinc-900">
+                                {formatBDT(row.retailPrice)}
+                              </span>
+                            </p>
+                            <p>
+                              {tr('পাইকারি', 'Wholesale')}:{' '}
+                              <span className="font-semibold text-zinc-800">
+                                {formatBDT(row.wholesalePrice)}
+                              </span>
+                            </p>
                           </div>
                           {canManageAllOps && (
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -7512,39 +7591,41 @@ export function AdminDashboard({
               </div>
 
               {/* KPI Summary Strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5">
-                  <p className="text-xs font-medium text-zinc-500">
-                    {tr('ওয়েবসাইট শপে লাইভ মডেল', 'Live Models on Website Shop')}
+              <div className="grid grid-cols-3 gap-2 sm:gap-4">
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center sm:text-left min-w-0">
+                  <p className="text-[10px] sm:text-xs font-medium text-zinc-500 leading-tight truncate">
+                    {tr('লাইভ মডেল', 'Live Models')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] mt-1 tabular-nums">
+                  <p className="font-mono text-base sm:text-2xl font-bold text-[#4F46E5] mt-1 tabular-nums whitespace-nowrap">
                     {shopPageStats.liveModels}{' '}
-                    <span className="text-sm font-normal text-zinc-500">
+                    <span className="text-[11px] sm:text-sm font-normal text-zinc-500">
                       / {shopPageStats.totalModels}
                     </span>
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5">
-                  <p className="text-xs font-medium text-zinc-500">
-                    {tr('শপ পেজে বরাদ্দকৃত মোট জুতা', 'Allocated for Website Shop')}
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center sm:text-left min-w-0">
+                  <p className="text-[10px] sm:text-xs font-medium text-zinc-500 leading-tight truncate">
+                    {tr('বরাদ্দকৃত জুতা', 'Shop Allocated')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-                    {shopPageStats.allocatedPairs} {tr('জোড়া', 'pairs')}
+                  <p className="font-mono text-base sm:text-2xl font-bold text-emerald-700 mt-1 tabular-nums whitespace-nowrap">
+                    {shopPageStats.allocatedPairs}{' '}
+                    <span className="text-[10px] sm:text-sm font-semibold">{tr('জোড়া', 'pairs')}</span>
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5">
-                  <p className="text-xs font-medium text-zinc-500">
-                    {tr('গুদামে মোট উপলব্ধ স্টক', 'Total Warehouse Available')}
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center sm:text-left min-w-0">
+                  <p className="text-[10px] sm:text-xs font-medium text-zinc-500 leading-tight truncate">
+                    {tr('গুদামে স্টক', 'Warehouse Stock')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-zinc-900 mt-1 tabular-nums">
-                    {shopPageStats.warehousePairs} {tr('জোড়া', 'pairs')}
+                  <p className="font-mono text-base sm:text-2xl font-bold text-zinc-900 mt-1 tabular-nums whitespace-nowrap">
+                    {shopPageStats.warehousePairs}{' '}
+                    <span className="text-[10px] sm:text-sm font-semibold">{tr('জোড়া', 'pairs')}</span>
                   </p>
                 </div>
               </div>
 
-              {/* Search & Filter Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 p-1 rounded-xl self-start">
+              {/* Search & Filter Bar (single row with expandable search icon on right) */}
+              <div className="relative flex items-center justify-between gap-2 min-h-[40px] pr-11">
+                <div className="inline-flex items-center gap-1 sm:gap-1.5 bg-white border border-zinc-200 p-1 rounded-xl overflow-x-auto no-scrollbar max-w-full">
                   {(
                     [
                       { key: 'ALL', bn: 'সব পণ্য', en: 'All Products' },
@@ -7556,7 +7637,7 @@ export function AdminDashboard({
                       key={tab.key}
                       type="button"
                       onClick={() => setShopFilterTab(tab.key)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                         shopFilterTab === tab.key
                           ? 'bg-[#4F46E5] text-white'
                           : 'text-zinc-600 hover:bg-zinc-100'
@@ -7567,19 +7648,14 @@ export function AdminDashboard({
                   ))}
                 </div>
 
-                <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={shopSearch}
-                    onChange={(e) => setShopSearch(e.target.value)}
-                    placeholder={tr(
-                      'মডেল, সাইজ বা SKU খুঁজুন...',
-                      'Search model, size, or SKU...'
-                    )}
-                    className="w-full pl-9 pr-3.5 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                  />
-                </div>
+                <ExpandableSearch
+                  value={shopSearch}
+                  onChange={setShopSearch}
+                  placeholder={tr(
+                    'মডেল, সাইজ বা SKU খুঁজুন...',
+                    'Search model, size, or SKU...'
+                  )}
+                />
               </div>
 
               {/* Product Shop Allocation Cards */}
@@ -8279,7 +8355,7 @@ export function AdminDashboard({
                                     <Trash2 className="w-4 h-4" />
                                   </button>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5">
                                   <input
                                     type="text"
                                     list={`pos-size-list-m-${c.cartKey}`}
@@ -8294,8 +8370,8 @@ export function AdminDashboard({
                                         )
                                       );
                                     }}
-                                    placeholder={tr('সাইজ লিখুন বা বাছুন (ঐচ্ছিক)', 'Size (optional)')}
-                                    className="flex-1 px-2.5 py-1.5 text-xs font-mono border border-zinc-200 rounded-lg focus:outline-none focus:border-[#4F46E5]"
+                                    placeholder={tr('সাইজ', 'Size')}
+                                    className="flex-1 min-w-0 h-9 px-2 text-xs font-mono border border-zinc-200 rounded-lg focus:outline-none focus:border-[#4F46E5]"
                                   />
                                   <datalist id={`pos-size-list-m-${c.cartKey}`}>
                                     {sizeSuggestions.map((sz) => (
@@ -8316,14 +8392,12 @@ export function AdminDashboard({
                                           },
                                         ])
                                       }
-                                      className="px-2 py-1.5 text-[11px] font-medium text-[#4F46E5] bg-[#EEF0FF] rounded-lg cursor-pointer whitespace-nowrap"
+                                      className="h-9 px-2 text-[10px] font-semibold text-[#4F46E5] bg-[#EEF0FF] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                                     >
-                                      + {tr('আরেক সাইজ', 'Add Size')}
+                                      + {tr('সাইজ', 'Size')}
                                     </button>
                                   )}
-                                </div>
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="inline-flex items-center border border-zinc-200 rounded-lg bg-white overflow-hidden">
+                                  <div className="inline-flex items-center border border-zinc-200 rounded-lg bg-white overflow-hidden shrink-0 h-9">
                                     <button
                                       type="button"
                                       disabled={c.quantity <= 1}
@@ -8340,9 +8414,9 @@ export function AdminDashboard({
                                         )
                                       }
                                       aria-label="Decrease quantity"
-                                      className="min-h-[40px] w-9 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
+                                      className="h-full w-7 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
                                     >
-                                      <Minus className="w-3.5 h-3.5" />
+                                      <Minus className="w-3 h-3" />
                                     </button>
                                     <input
                                       type="number"
@@ -8366,7 +8440,7 @@ export function AdminDashboard({
                                           )
                                         );
                                       }}
-                                      className="w-12 min-h-[40px] px-1 py-1.5 text-center font-mono text-xs border-x border-zinc-200 focus:outline-none"
+                                      className="w-9 h-full px-0.5 text-center font-mono text-xs border-x border-zinc-200 focus:outline-none"
                                     />
                                     <button
                                       type="button"
@@ -8384,19 +8458,19 @@ export function AdminDashboard({
                                         )
                                       }
                                       aria-label="Increase quantity"
-                                      className="min-h-[40px] w-9 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
+                                      className="h-full w-7 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
                                     >
-                                      <Plus className="w-3.5 h-3.5" />
+                                      <Plus className="w-3 h-3" />
                                     </button>
                                   </div>
-                                  <div className="text-right font-mono tabular-nums">
-                                    <span className="text-xs text-zinc-500 block">
-                                      {formatBDT(c.product.minRetailPrice)} × {c.quantity}
-                                    </span>
-                                    <span className="text-sm font-bold text-zinc-900">
-                                      {formatBDT(c.product.minRetailPrice * c.quantity)}
-                                    </span>
-                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 pt-0.5 font-mono tabular-nums border-t border-zinc-100">
+                                  <span className="text-[11px] text-zinc-500">
+                                    {formatBDT(c.product.minRetailPrice)} × {c.quantity}
+                                  </span>
+                                  <span className="text-sm font-bold text-zinc-900">
+                                    {formatBDT(c.product.minRetailPrice * c.quantity)}
+                                  </span>
                                 </div>
                               </div>
                             );
@@ -8804,63 +8878,179 @@ export function AdminDashboard({
           {/* ================= 4B. SINGLE SALE LIST ================= */}
           {section === 'single-sale-list' && (
             <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                  {tr('সিঙ্গেল সেল লিস্ট (Single Sale List)', 'Single Sale List')}
-                </h1>
+              <div className="flex items-center justify-between gap-2 min-h-[40px]">
+                <div className="relative flex-1 min-w-0 flex items-center justify-between gap-2 pr-11">
+                  <h1 className="font-display text-lg sm:text-2xl font-bold text-zinc-900 truncate">
+                    {tr('সিঙ্গেল সেল লিস্ট', 'Single Sale List')}
+                  </h1>
+                  <ExpandableSearch
+                    value={singleSaleSearch}
+                    onChange={setSingleSaleSearch}
+                    placeholder={tr(
+                      'গ্রাহকের নাম, মোবাইল, মেমো বা পণ্য খুঁজুন...',
+                      'Search customer, phone, memo, or product...'
+                    )}
+                    expandedWidthClass="w-full sm:w-72 lg:w-80"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => selectSection('single-sale')}
-                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer"
+                  className="min-h-[36px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  {tr('নতুন সিঙ্গেল সেল', 'New Single Sale')}
+                  <span className="sm:hidden">{tr('নতুন সেল', 'New')}</span>
+                  <span className="hidden sm:inline">{tr('নতুন সিঙ্গেল সেল', 'New Single Sale')}</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('মোট সিঙ্গেল সেল অর্ডার', 'Total Single Sale Orders')}
+              <div className="grid grid-cols-3 gap-2 sm:gap-4">
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center space-y-0.5 sm:space-y-1 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+                    {tr('মোট অর্ডার', 'Total Orders')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
+                  <p className="font-mono text-base sm:text-2xl font-bold text-[#4F46E5] tabular-nums">
                     {singleSaleStats.count}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('মোট বিক্রি (৳)', 'Total Sales (৳)')}
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center space-y-0.5 sm:space-y-1 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+                    {tr('মোট বিক্রি', 'Total Sales')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                  <p className="font-mono text-sm sm:text-2xl font-bold text-emerald-700 tabular-nums whitespace-nowrap">
                     {formatBDT(singleSaleStats.totalSales)}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('মোট ডিসকাউন্ট ও Less (৳)', 'Total Discount & Less (৳)')}
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center space-y-0.5 sm:space-y-1 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+                    {tr('ডিসকাউন্ট ও ছাড়', 'Total Discount')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-rose-600 tabular-nums">
+                  <p className="font-mono text-sm sm:text-2xl font-bold text-rose-600 tabular-nums whitespace-nowrap">
                     {formatBDT(singleSaleStats.totalSavings)}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="relative w-full sm:w-80">
-                    <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={singleSaleSearch}
-                      onChange={(e) => setSingleSaleSearch(e.target.value)}
-                      placeholder={tr(
-                        'গ্রাহকের নাম, মোবাইল, মেমো বা পণ্য খুঁজুন...',
-                        'Search customer, phone, memo, or product...'
-                      )}
-                      className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-4 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                    />
+              {/* Mobile Single Sale Individual Cards */}
+              <div className="md:hidden space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs text-zinc-500 whitespace-nowrap">
+                    {tr('ফিল্টারকৃত বিক্রয়:', 'Filtered sales:')}{' '}
+                    <strong className="font-mono text-[#4F46E5]">
+                      {singleSaleOrders.length} {tr('টি', '')}
+                    </strong>
+                  </span>
+                </div>
+                {singleSaleOrders.length === 0 ? (
+                  <div className="bg-white border border-zinc-200 rounded-2xl py-10 px-4 text-center text-xs text-zinc-500">
+                    {tr('কোনো সিঙ্গেল সেল পাওয়া যায়নি।', 'No single sales found.')}
                   </div>
-                  <span className="text-xs text-zinc-500">
+                ) : (
+                  singleSaleOrders.map((o) => (
+                    <div
+                      key={o.id}
+                      className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-xs space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm text-zinc-900">
+                            {o.customerName}
+                          </p>
+                          <p className="text-xs font-mono text-zinc-500 mt-1.5">
+                            {o.memo?.memoNumber || o.orderNumber} · {o.customerPhone}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 mt-1">
+                            {new Date(o.createdAt).toLocaleDateString('en-GB')}{' '}
+                            {new Date(o.createdAt).toLocaleTimeString()} ·{' '}
+                            {o.paymentMethod}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-mono text-sm font-bold text-[#4F46E5]">
+                            {formatBDT(o.totalAmount)}
+                          </p>
+                          {(o.discountAmount > 0 || o.lessAmount > 0) && (
+                            <div className="text-[11px] font-mono text-rose-600 leading-tight mt-1.5 space-y-1">
+                              {o.discountAmount > 0 && (
+                                <p className="whitespace-nowrap">
+                                  {tr('ছাড়', 'Disc')}: {formatBDT(o.discountAmount)}
+                                </p>
+                              )}
+                              {o.lessAmount > 0 && (
+                                <p className="whitespace-nowrap">
+                                  Less: {formatBDT(o.lessAmount)}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-xs text-zinc-600 bg-zinc-50 px-3 py-2 rounded-lg">
+                        {o.items
+                          .map((i) =>
+                            `${i.productTitle}${!isUnsizedValue(i.size) ? ` (${i.size})` : ''} × ${i.quantity}`
+                          )
+                          .join(', ')}
+                      </p>
+                      {o.dueAmount > 0 && (
+                        <p className="text-[11px] font-mono font-semibold text-orange-600">
+                          {tr('জমা:', 'Paid:')} {formatBDT(o.paidAmount)} ·{' '}
+                          {tr('বাকি:', 'Due:')} {formatBDT(o.dueAmount)}
+                        </p>
+                      )}
+                      {(o.status === 'RETURNED' || o.status === 'PARTIAL_RETURN') && (
+                        <p className="text-[11px] font-mono font-semibold text-rose-600">
+                          {o.status === 'RETURNED'
+                            ? tr('সম্পূর্ণ রিটার্নড', 'RETURNED')
+                            : tr('আংশিক রিটার্নড', 'PARTIAL RETURN')}
+                          {o.refundedAmount > 0
+                            ? ` · ${tr('রিফান্ড:', 'Refund:')} ${formatBDT(o.refundedAmount)}`
+                            : ''}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        {o.memo && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveMemo(o.memo)}
+                            className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] rounded-lg cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            {tr('মেমো দেখুন', 'View Memo')}
+                          </button>
+                        )}
+                        {o.dueAmount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDueOrder(o);
+                              setDuePayAmount(o.dueAmount);
+                            }}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg cursor-pointer"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            {tr('আদায়', 'Collect')}
+                          </button>
+                        )}
+                        {canOrderReturn(o) && (
+                          <button
+                            type="button"
+                            onClick={() => openReturnModal(o)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-3.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            {tr('রিটার্ন', 'Return')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="hidden md:block bg-white border border-zinc-200 rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-zinc-500 whitespace-nowrap">
                     {tr('ফিল্টারকৃত বিক্রয়:', 'Filtered sales:')}{' '}
                     <strong className="font-mono text-[#4F46E5]">
                       {singleSaleOrders.length} {tr('টি', '')}
@@ -8868,118 +9058,8 @@ export function AdminDashboard({
                   </span>
                 </div>
 
-                {/* Mobile Single Sale Cards */}
-                <div className="md:hidden divide-y divide-zinc-100">
-                  {singleSaleOrders.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-zinc-500">
-                      {tr('কোনো সিঙ্গেল সেল পাওয়া যায়নি।', 'No single sales found.')}
-                    </div>
-                  ) : (
-                    singleSaleOrders.map((o) => (
-                      <div key={o.id} className="py-3.5 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-sm text-zinc-900">
-                              {o.customerName}
-                            </p>
-                            <p className="text-xs font-mono text-zinc-500">
-                              {o.memo?.memoNumber || o.orderNumber} · {o.customerPhone}
-                            </p>
-                            <p className="text-[11px] text-zinc-500 mt-0.5">
-                              {new Date(o.createdAt).toLocaleDateString('en-GB')}{' '}
-                              {new Date(o.createdAt).toLocaleTimeString()} ·{' '}
-                              {o.paymentMethod}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <p className="font-mono text-sm font-bold text-[#4F46E5]">
-                              {formatBDT(o.totalAmount)}
-                            </p>
-                            {(o.discountAmount > 0 || o.lessAmount > 0) && (
-                              <p className="text-[11px] font-mono text-rose-600">
-                                {tr('ছাড়', 'Disc')} {formatBDT(o.discountAmount)}
-                                {o.lessAmount > 0
-                                  ? ` · Less ${formatBDT(o.lessAmount)}`
-                                  : ''}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <p className="text-xs text-zinc-600 bg-zinc-50 px-3 py-2 rounded-lg">
-                          {o.items
-                            .map((i) =>
-                              `${i.productTitle}${!isUnsizedValue(i.size) ? ` (${i.size})` : ''} × ${i.quantity}`
-                            )
-                            .join(', ')}
-                        </p>
-                        {o.dueAmount > 0 && (
-                          <p className="text-[11px] font-mono font-semibold text-orange-600">
-                            {tr('জমা:', 'Paid:')} {formatBDT(o.paidAmount)} ·{' '}
-                            {tr('বাকি:', 'Due:')} {formatBDT(o.dueAmount)}
-                          </p>
-                        )}
-                        {(o.status === 'RETURNED' || o.status === 'PARTIAL_RETURN') && (
-                          <p className="text-[11px] font-mono font-semibold text-rose-600">
-                            {o.status === 'RETURNED'
-                              ? tr('সম্পূর্ণ রিটার্নড', 'RETURNED')
-                              : tr('আংশিক রিটার্নড', 'PARTIAL RETURN')}
-                            {o.refundedAmount > 0
-                              ? ` · ${tr('রিফান্ড:', 'Refund:')} ${formatBDT(o.refundedAmount)}`
-                              : ''}
-                          </p>
-                        )}
-                        <div className="flex items-center gap-2">
-                          {o.memo && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setActiveMemo(o.memo)}
-                                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] rounded-lg cursor-pointer"
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                {tr('মেমো দেখুন', 'View Memo')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => downloadMemoPdf(o.memo!.snapshotJson, shopSettings)}
-                                className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#4F46E5] rounded-lg cursor-pointer"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                                PDF
-                              </button>
-                            </>
-                          )}
-                          {o.dueAmount > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDueOrder(o);
-                                setDuePayAmount(o.dueAmount);
-                              }}
-                              className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg cursor-pointer"
-                            >
-                              <CreditCard className="w-3.5 h-3.5" />
-                              {tr('আদায়', 'Collect')}
-                            </button>
-                          )}
-                          {canOrderReturn(o) && (
-                            <button
-                              type="button"
-                              onClick={() => openReturnModal(o)}
-                              className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              {tr('রিটার্ন', 'Return')}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
                 {/* Desktop Table */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="bg-zinc-50 border-b border-zinc-200 text-xs text-zinc-500">
@@ -9074,28 +9154,16 @@ export function AdminDashboard({
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
-                              <div className="inline-flex items-center gap-2">
+                              <div className="inline-flex flex-col items-stretch gap-1.5 min-w-[82px]">
                                 {o.memo && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => setActiveMemo(o.memo)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer"
-                                    >
-                                      <FileText className="w-3.5 h-3.5" />
-                                      {tr('মেমো', 'Memo')}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        downloadMemoPdf(o.memo!.snapshotJson, shopSettings)
-                                      }
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg cursor-pointer"
-                                    >
-                                      <Download className="w-3.5 h-3.5" />
-                                      PDF
-                                    </button>
-                                  </>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveMemo(o.memo)}
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-lg cursor-pointer whitespace-nowrap"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                    {tr('মেমো', 'Memo')}
+                                  </button>
                                 )}
                                 {o.dueAmount > 0 && (
                                   <button
@@ -9104,7 +9172,7 @@ export function AdminDashboard({
                                       setDueOrder(o);
                                       setDuePayAmount(o.dueAmount);
                                     }}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer whitespace-nowrap"
                                   >
                                     <CreditCard className="w-3.5 h-3.5" />
                                     {tr('আদায়', 'Collect')}
@@ -9114,7 +9182,7 @@ export function AdminDashboard({
                                   <button
                                     type="button"
                                     onClick={() => openReturnModal(o)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer whitespace-nowrap"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5" />
                                     {tr('রিটার্ন', 'Return')}
@@ -9338,91 +9406,93 @@ export function AdminDashboard({
                                   <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="inline-flex items-center border border-zinc-200 rounded-lg bg-white overflow-hidden">
-                                  <button
-                                    type="button"
-                                    disabled={c.quantity <= 1}
-                                    onClick={() =>
-                                      setWsPosCart((prev) =>
-                                        prev.map((item) =>
-                                          item.product.id === c.product.id
-                                            ? {
-                                                ...item,
-                                                quantity: Math.max(1, c.quantity - 6),
-                                              }
-                                            : item
-                                        )
-                                      )
-                                    }
-                                    aria-label={tr('৬ জোড়া কমান', 'Decrease by 6')}
-                                    className="min-h-[40px] w-9 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
-                                  >
-                                    <Minus className="w-3.5 h-3.5" />
-                                  </button>
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={c.quantity > 0 ? String(c.quantity) : ''}
-                                    placeholder="0"
-                                    onFocus={(e) => e.currentTarget.select()}
-                                    onClick={(e) => e.currentTarget.select()}
-                                    onChange={(e) => {
-                                      const digits = e.target.value.replace(/\D/g, '');
-                                      const val =
-                                        digits === ''
-                                          ? 0
-                                          : Math.min(
-                                              c.product.totalAvailable,
-                                              parseInt(digits, 10)
-                                            );
-                                      setWsPosCart((prev) =>
-                                        prev.map((item) =>
-                                          item.product.id === c.product.id
-                                            ? { ...item, quantity: val }
-                                            : item
-                                        )
-                                      );
-                                    }}
-                                    onBlur={() => {
-                                      if (c.quantity < 1) {
+                              <div className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                  <div className="inline-flex items-center border border-zinc-200 rounded-lg bg-white overflow-hidden h-9">
+                                    <button
+                                      type="button"
+                                      disabled={c.quantity <= 1}
+                                      onClick={() =>
                                         setWsPosCart((prev) =>
                                           prev.map((item) =>
                                             item.product.id === c.product.id
-                                              ? { ...item, quantity: 1 }
+                                              ? {
+                                                  ...item,
+                                                  quantity: Math.max(1, c.quantity - 6),
+                                                }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      aria-label={tr('৬ জোড়া কমান', 'Decrease by 6')}
+                                      className="h-full w-9 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
+                                    >
+                                      <Minus className="w-3.5 h-3.5" />
+                                    </button>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={c.quantity > 0 ? String(c.quantity) : ''}
+                                      placeholder="0"
+                                      onFocus={(e) => e.currentTarget.select()}
+                                      onClick={(e) => e.currentTarget.select()}
+                                      onChange={(e) => {
+                                        const digits = e.target.value.replace(/\D/g, '');
+                                        const val =
+                                          digits === ''
+                                            ? 0
+                                            : Math.min(
+                                                c.product.totalAvailable,
+                                                parseInt(digits, 10)
+                                              );
+                                        setWsPosCart((prev) =>
+                                          prev.map((item) =>
+                                            item.product.id === c.product.id
+                                              ? { ...item, quantity: val }
                                               : item
                                           )
                                         );
-                                      }
-                                    }}
-                                    className="w-12 min-h-[40px] px-1 py-1.5 text-center font-mono text-xs border-x border-zinc-200 focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={c.quantity >= c.product.totalAvailable}
-                                    onClick={() =>
-                                      setWsPosCart((prev) =>
-                                        prev.map((item) =>
-                                          item.product.id === c.product.id
-                                            ? {
-                                                ...item,
-                                                quantity: Math.min(
-                                                  c.product.totalAvailable,
-                                                  c.quantity + 6
-                                                ),
-                                              }
-                                            : item
+                                      }}
+                                      onBlur={() => {
+                                        if (c.quantity < 1) {
+                                          setWsPosCart((prev) =>
+                                            prev.map((item) =>
+                                              item.product.id === c.product.id
+                                                ? { ...item, quantity: 1 }
+                                                : item
+                                            )
+                                          );
+                                        }
+                                      }}
+                                      className="w-12 h-full px-1 text-center font-mono text-xs border-x border-zinc-200 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={c.quantity >= c.product.totalAvailable}
+                                      onClick={() =>
+                                        setWsPosCart((prev) =>
+                                          prev.map((item) =>
+                                            item.product.id === c.product.id
+                                              ? {
+                                                  ...item,
+                                                  quantity: Math.min(
+                                                    c.product.totalAvailable,
+                                                    c.quantity + 6
+                                                  ),
+                                                }
+                                              : item
+                                          )
                                         )
-                                      )
-                                    }
-                                    aria-label={tr('৬ জোড়া বাড়ান', 'Increase by 6')}
-                                    className="min-h-[40px] w-9 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                  </button>
+                                      }
+                                      aria-label={tr('৬ জোড়া বাড়ান', 'Increase by 6')}
+                                      className="h-full w-9 flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-35 cursor-pointer"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="text-right font-mono tabular-nums">
-                                  <span className="text-xs text-zinc-500 block">
+                                <div className="flex items-center justify-between gap-2 pt-0.5 font-mono tabular-nums border-t border-zinc-100">
+                                  <span className="text-[11px] text-zinc-500">
                                     {formatBDT(c.product.minWholesalePrice)} × {c.quantity}
                                   </span>
                                   <span className="text-sm font-bold text-zinc-900">
@@ -9821,80 +9891,76 @@ export function AdminDashboard({
           {/* ================= 5B. WHOLESALE SALE LIST ================= */}
           {section === 'wholesale-sale-list' && (
             <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                    {tr('হোলসেল সেল লিস্ট (Wholesale Sale List)', 'Wholesale Sale List')}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2.5">
+                  <h1 className="font-display text-lg sm:text-2xl font-bold text-zinc-900 truncate">
+                    {tr('হোলসেল সেল লিস্ট', 'Wholesale Sale List')}
                   </h1>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    {tr(
-                      'হোলসেলারদের সকল পণ্য ক্রয় ও বকেয়া টাকা পরিশোধের সমন্বিত তালিকা',
-                      'Combined ledger of wholesaler product purchases and due payment collections'
-                    )}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('wholesale-sale')}
+                    className="min-h-[36px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span className="sm:hidden">{tr('নতুন সেল', 'New')}</span>
+                    <span className="hidden sm:inline">{tr('নতুন হোলসেল সেল', 'New Wholesale Sale')}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => selectSection('wholesale-sale')}
-                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  {tr('নতুন হোলসেল সেল', 'New Wholesale Sale')}
-                </button>
+                <p className="text-xs text-zinc-500">
+                  {tr(
+                    'হোলসেলারদের সকল পণ্য ক্রয় ও বকেয়া টাকা পরিশোধের সমন্বিত তালিকা',
+                    'Combined ledger of wholesaler product purchases and due payment collections'
+                  )}
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('মোট লেনদেন এন্ট্রি', 'Total Ledger Entries')}
+              <div className="grid grid-cols-3 gap-2 sm:gap-4">
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center space-y-0.5 sm:space-y-1 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+                    {tr('মোট এন্ট্রি', 'Total Entries')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
+                  <p className="font-mono text-base sm:text-2xl font-bold text-[#4F46E5] tabular-nums">
                     {wholesaleSaleStats.totalEntries}
                   </p>
-                  <p className="text-[11px] font-mono text-zinc-500">
+                  <p className="hidden sm:block text-[11px] font-mono text-zinc-500">
                     {tr('ক্রয়:', 'Purchases:')} {wholesaleSaleStats.count} ·{' '}
                     {tr('বকেয়া আদায়:', 'Due Paid:')} {wholesaleSaleStats.duePaymentCount}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('মোট হোলসেল বিক্রি (৳)', 'Total Wholesale Sales (৳)')}
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center space-y-0.5 sm:space-y-1 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+                    {tr('মোট বিক্রি', 'Wholesale Sales')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                  <p className="font-mono text-sm sm:text-2xl font-bold text-emerald-700 tabular-nums whitespace-nowrap">
                     {formatBDT(wholesaleSaleStats.totalSales)}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('মোট বকেয়া (৳)', 'Total Due (৳)')}
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 text-center space-y-0.5 sm:space-y-1 min-w-0">
+                  <p className="text-[10px] sm:text-xs text-zinc-500 truncate">
+                    {tr('মোট বকেয়া', 'Total Due')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-rose-600 tabular-nums">
+                  <p className="font-mono text-sm sm:text-2xl font-bold text-rose-600 tabular-nums whitespace-nowrap">
                     {formatBDT(wholesaleSaleStats.totalDue)}
                   </p>
                 </div>
               </div>
 
               <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="relative w-full sm:w-80">
-                    <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={wholesaleSaleSearch}
-                      onChange={(e) => setWholesaleSaleSearch(e.target.value)}
-                      placeholder={tr(
-                        'হোলসেলার, মোবাইল, মেমো বা বকেয়া রসিদ খুঁজুন...',
-                        'Search wholesaler, phone, memo, or due receipt...'
-                      )}
-                      className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-4 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                    />
-                  </div>
-                  <span className="text-xs text-zinc-500">
+                <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+                  <span className="text-xs text-zinc-500 whitespace-nowrap">
                     {tr('ফিল্টারকৃত এন্ট্রি:', 'Filtered entries:')}{' '}
                     <strong className="font-mono text-[#4F46E5]">
                       {wholesaleSaleEntries.length} {tr('টি', '')}
                     </strong>
                   </span>
+                  <ExpandableSearch
+                    value={wholesaleSaleSearch}
+                    onChange={setWholesaleSaleSearch}
+                    placeholder={tr(
+                      'হোলসেলার, মোবাইল, মেমো বা বকেয়া রসিদ খুঁজুন...',
+                      'Search wholesaler, phone, memo, or due receipt...'
+                    )}
+                  />
                 </div>
 
                 {/* Mobile Wholesale Sale & Payment Cards */}
@@ -10398,8 +10464,8 @@ export function AdminDashboard({
 
                   {/* Date-wise Wholesale Order History */}
                   <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
+                    <div className="relative flex items-start sm:items-center justify-between gap-2">
+                      <div className="min-w-0 pr-2">
                         <h2 className="font-display text-base font-bold text-zinc-900">
                           {tr('তারিখ অনুযায়ী হোলসেল অর্ডার ও পণ্যের বিবরণ', 'Wholesale Order History by Date')} ({filteredWholesalerDetailOrders.length} {tr('টি অর্ডার', 'orders')})
                         </h2>
@@ -10407,28 +10473,16 @@ export function AdminDashboard({
                           {tr('এই হোলসেলারের সকল অর্ডার, মেমো, পরিশোধ ও বকেয়ার বিস্তারিত তালিকা', 'All orders, memos, payments & due balances for this wholesaler')}
                         </p>
                       </div>
-                      <div className="relative w-full sm:w-80">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
+                      <div className="relative w-9 h-9 sm:h-[38px] shrink-0">
+                        <ExpandableSearch
                           value={wholesalerDetailSearch}
-                          onChange={(e) => setWholesalerDetailSearch(e.target.value)}
+                          onChange={setWholesalerDetailSearch}
                           placeholder={tr(
                             'মেমো নং, পণ্য, স্ট্যাটাস বা তারিখ খুঁজুন...',
                             'Search memo #, product, status, or date...'
                           )}
-                          className="w-full min-h-[42px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                          expandedWidthClass="w-[calc(100vw-4rem)] max-w-[340px] sm:w-80"
                         />
-                        {wholesalerDetailSearch && (
-                          <button
-                            type="button"
-                            onClick={() => setWholesalerDetailSearch('')}
-                            aria-label={tr('খোঁজ মুছুন', 'Clear search')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
                     </div>
 
@@ -10722,36 +10776,31 @@ export function AdminDashboard({
                   </div>
 
                   <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="relative flex-1 sm:max-w-sm">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={wholesaleTableSearch}
-                          onChange={(e) => setWholesaleTableSearch(e.target.value)}
-                          placeholder={tr(
-                            'হোলসেলারের নাম, দোকান, মোবাইল, ইমেইল বা ঠিকানা খুঁজুন...',
-                            'Search wholesaler name, shop, phone, email, or address...'
-                          )}
-                          className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-4 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex items-center justify-between gap-2 min-h-[40px] pr-11">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <select
                           value={wholesaleTableFilter}
                           onChange={(e) =>
                             setWholesaleTableFilter(e.target.value as 'ALL' | 'DUE')
                           }
-                          className="min-h-[40px] sm:min-h-[38px] px-3 py-1.5 text-xs border border-zinc-200 rounded-xl bg-white"
+                          className="min-h-[36px] px-3 py-1 text-xs border border-zinc-200 rounded-xl bg-white"
                         >
                           <option value="ALL">{tr('সকল হোলসেলার', 'All Wholesalers')}</option>
                           <option value="DUE">{tr('শুধু বকেয়া আছে', 'With Due Only')}</option>
                         </select>
-                        <span className="text-xs text-zinc-500">
+                        <span className="text-xs text-zinc-500 whitespace-nowrap">
                           {tr('মোট', 'Total')} {filteredWholesalerSummaries.length}{' '}
                           {tr('জন', '')}
                         </span>
                       </div>
+                      <ExpandableSearch
+                        value={wholesaleTableSearch}
+                        onChange={setWholesaleTableSearch}
+                        placeholder={tr(
+                          'হোলসেলারের নাম, দোকান, মোবাইল, ইমেইল বা ঠিকানা খুঁজুন...',
+                          'Search wholesaler name, shop, phone, email, or address...'
+                        )}
+                      />
                     </div>
 
                     {/* Mobile Cards */}
@@ -11028,40 +11077,28 @@ export function AdminDashboard({
           {/* ================= 7. ORDERS MANAGEMENT ================= */}
           {section === 'orders-manage' && canAccessSection('orders-manage') && (
             <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
+              <div className="relative flex items-center justify-between gap-2 min-h-[40px]">
+                <h1 className="font-display text-lg sm:text-2xl font-bold text-zinc-900 truncate">
                   {tr('সকল অর্ডার ম্যানেজমেন্ট', 'All Orders Management')}
                 </h1>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative w-full sm:w-80">
-                    <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={ordersManageSearch}
-                      onChange={(e) => setOrdersManageSearch(e.target.value)}
-                      placeholder={tr(
-                        'অর্ডার/মেমো নং, ক্রেতা, মোবাইল বা পণ্য খুঁজুন...',
-                        'Search order/memo #, customer, phone, or product...'
-                      )}
-                      className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                    />
-                    {ordersManageSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setOrdersManageSearch('')}
-                        aria-label={tr('খোঁজ মুছুন', 'Clear search')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <span className="text-xs text-zinc-500">
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="hidden sm:inline text-xs text-zinc-500 whitespace-nowrap">
                     {tr('মোট:', 'Total:')}{' '}
                     <strong className="font-mono text-[#4F46E5]">
                       {filteredOrdersManage.length}
                     </strong>
                   </span>
+                  <div className="relative w-9 h-9 sm:h-[38px] shrink-0">
+                    <ExpandableSearch
+                      value={ordersManageSearch}
+                      onChange={setOrdersManageSearch}
+                      placeholder={tr(
+                        'অর্ডার/মেমো নং, ক্রেতা, মোবাইল বা পণ্য খুঁজুন...',
+                        'Search order/memo #, customer, phone, or product...'
+                      )}
+                      expandedWidthClass="w-[calc(100vw-2.25rem)] max-w-[340px] sm:w-80"
+                    />
+                  </div>
                 </div>
               </div>
               <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
@@ -11354,34 +11391,36 @@ export function AdminDashboard({
           {/* ================= 8. ALL SALE ENTRIES (SINGLE + WHOLESALE) ================= */}
           {section === 'sale-entries' && canAccessSection('sale-entries') && (
             <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                    {tr('সকল বিক্রয় এন্ট্রি (All Sale Entries)', 'All Sale Entries (Single & Wholesale)')}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h1 className="font-display text-lg sm:text-2xl font-bold text-zinc-900 truncate">
+                    {tr('সকল বিক্রয় এন্ট্রি', 'All Sale Entries')}
                   </h1>
-                  <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-                    {tr(
-                      'সিঙ্গেল সেল ও হোলসেল সেল থেকে হওয়া সকল বিক্রয় এন্ট্রি একসাথে দেখুন এবং মেমো প্রিন্ট বা ডাউনলোড করুন।',
-                      'Unified log of every Single Sale and Wholesale Sale entry with quick memo access.'
-                    )}
-                  </p>
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => selectSection('single-sale')}
+                      className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-xl cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <span className="sm:hidden">{tr('+ সিঙ্গেল', '+ Single')}</span>
+                      <span className="hidden sm:inline">{tr('+ সিঙ্গেল সেল', '+ Single Sale')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectSection('wholesale-sale')}
+                      className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <span className="sm:hidden">{tr('+ হোলসেল', '+ Whole')}</span>
+                      <span className="hidden sm:inline">{tr('+ হোলসেল সেল', '+ Wholesale Sale')}</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => selectSection('single-sale')}
-                    className="min-h-[38px] px-3.5 py-2 text-xs font-semibold text-[#4F46E5] bg-[#EEF0FF] hover:bg-[#dfe2ff] rounded-xl cursor-pointer transition-colors"
-                  >
-                    {tr('+ সিঙ্গেল সেল', '+ Single Sale')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectSection('wholesale-sale')}
-                    className="min-h-[38px] px-3.5 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors"
-                  >
-                    {tr('+ হোলসেল সেল', '+ Wholesale Sale')}
-                  </button>
-                </div>
+                <p className="text-xs sm:text-sm text-zinc-500">
+                  {tr(
+                    'সিঙ্গেল সেল ও হোলসেল সেল থেকে হওয়া সকল বিক্রয় এন্ট্রি একসাথে দেখুন এবং মেমো প্রিন্ট বা ডাউনলোড করুন।',
+                    'Unified log of every Single Sale and Wholesale Sale entry with quick memo access.'
+                  )}
+                </p>
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -11412,51 +11451,40 @@ export function AdminDashboard({
               </div>
 
               <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
-                <div className="p-4 sm:p-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <div className="relative p-3 sm:p-5 border-b border-zinc-200 flex items-center justify-between gap-2 min-h-[58px]">
+                  <div className="flex items-center gap-1 sm:gap-1.5 flex-nowrap overflow-x-auto no-scrollbar pr-10 min-w-0 flex-1">
                     {(
                       [
-                        { key: 'ALL', label: tr('সকল বিক্রয়', 'All Sales') },
-                        { key: 'RETAIL', label: tr('সিঙ্গেল সেল', 'Single Sale') },
-                        { key: 'WHOLESALE', label: tr('হোলসেল সেল', 'Wholesale Sale') },
+                        { key: 'ALL', label: tr('সব', 'All'), full: tr('সকল বিক্রয়', 'All Sales') },
+                        { key: 'RETAIL', label: tr('সিঙ্গেল', 'Single'), full: tr('সিঙ্গেল সেল', 'Single Sale') },
+                        { key: 'WHOLESALE', label: tr('হোলসেল', 'Whole'), full: tr('হোলসেল সেল', 'Wholesale Sale') },
                       ] as const
                     ).map((tab) => (
                       <button
                         key={tab.key}
                         type="button"
                         onClick={() => setSaleEntriesTypeFilter(tab.key)}
-                        className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-xl border cursor-pointer transition-colors ${
+                        className={`min-h-[34px] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold rounded-xl border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                           saleEntriesTypeFilter === tab.key
                             ? 'bg-[#4F46E5] text-white border-[#4F46E5]'
                             : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
                         }`}
                       >
-                        {tab.label}
+                        <span className="sm:hidden">{tab.label}</span>
+                        <span className="hidden sm:inline">{tab.full}</span>
                       </button>
                     ))}
                   </div>
-                  <div className="relative w-full sm:w-80">
-                    <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
+                  <div className="relative w-9 h-9 sm:h-[38px] shrink-0">
+                    <ExpandableSearch
                       value={saleEntriesSearch}
-                      onChange={(e) => setSaleEntriesSearch(e.target.value)}
+                      onChange={setSaleEntriesSearch}
                       placeholder={tr(
                         'গ্রাহক, মোবাইল, মেমো নং বা পণ্য খুঁজুন...',
                         'Search customer, phone, memo no, or product...'
                       )}
-                      className="w-full min-h-[42px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                      expandedWidthClass="w-[calc(100vw-3.75rem)] max-w-[340px] sm:w-80"
                     />
-                    {saleEntriesSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setSaleEntriesSearch('')}
-                        aria-label={tr('খোঁজ মুছুন', 'Clear search')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -11620,88 +11648,99 @@ export function AdminDashboard({
           {/* ================= 8B. TOTAL EXPENSES REPORT TABLE (মোট খরচ) ================= */}
           {section === 'total-expenses' && canAccessSection('total-expenses') && (
             <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                    {tr('দোকানের মোট খরচের হিসাব (Total Expenses)', 'Total Shop Expenses Report')}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h1 className="font-display text-lg sm:text-2xl font-bold text-zinc-900 truncate">
+                    <span className="sm:hidden">{tr('মোট খরচের হিসাব', 'Total Expenses')}</span>
+                    <span className="hidden sm:inline">{tr('দোকানের মোট খরচের হিসাব', 'Total Shop Expenses')}</span>
                   </h1>
-                  <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-                    {tr(
-                      'দোকানে হওয়া সকল খরচের পূর্ণাঙ্গ তালিকা, খাত অনুযায়ী ফিল্টার এবং সর্বমোট হিসাব।',
-                      'Complete itemized table of every shop expense with category and period filters.'
-                    )}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => selectSection('expenses')}
+                    className="min-h-[36px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span className="sm:hidden">{tr('নতুন খরচ', 'Add Expense')}</span>
+                    <span className="hidden sm:inline">{tr('নতুন খরচ যোগ করুন', 'Add New Expense')}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => selectSection('expenses')}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{tr('নতুন খরচ যোগ করুন', 'Add New Expense')}</span>
-                </button>
+                <p className="text-xs sm:text-sm text-zinc-500">
+                  {tr(
+                    'দোকানে হওয়া সকল খরচের পূর্ণাঙ্গ তালিকা, খাত অনুযায়ী ফিল্টার এবং সর্বমোট হিসাব।',
+                    'Complete itemized table of every shop expense with category and period filters.'
+                  )}
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('আজকের খরচ', "Today's Expenses")}</p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-1 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-zinc-500 truncate">{tr('আজকের খরচ', "Today's Expenses")}</p>
+                  <p className="font-mono text-lg sm:text-2xl font-bold text-[#4F46E5] tabular-nums truncate">
                     {formatBDT(expenseStats.today)}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('এ সপ্তাহের খরচ', 'This Week')}</p>
-                  <p className="font-mono text-2xl font-bold text-zinc-900 tabular-nums">
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-1 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-zinc-500 truncate">{tr('এ সপ্তাহের খরচ', 'This Week')}</p>
+                  <p className="font-mono text-lg sm:text-2xl font-bold text-zinc-900 tabular-nums truncate">
                     {formatBDT(expenseStats.week)}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('এ মাসের খরচ', 'This Month')}</p>
-                  <p className="font-mono text-2xl font-bold text-zinc-900 tabular-nums">
+                <div className="bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-1 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-zinc-500 truncate">{tr('এ মাসের খরচ', 'This Month')}</p>
+                  <p className="font-mono text-lg sm:text-2xl font-bold text-zinc-900 tabular-nums truncate">
                     {formatBDT(expenseStats.month)}
                   </p>
                 </div>
-                <div className="bg-white border border-zinc-200 border-b-2 border-b-rose-500 rounded-2xl p-5 space-y-1">
-                  <p className="text-xs text-zinc-500">
-                    {tr('সর্বমোট দোকান খরচ (সবসময়)', 'All-Time Total Expenses')}
+                <div className="bg-white border border-zinc-200 border-b-2 border-b-rose-500 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-1 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-zinc-500 truncate">
+                    {tr('সর্বমোট দোকান খরচ', 'All-Time Total')}
                   </p>
-                  <p className="font-mono text-2xl font-bold text-rose-600 tabular-nums">
+                  <p className="font-mono text-lg sm:text-2xl font-bold text-rose-600 tabular-nums truncate">
                     {formatBDT(expenseStats.allTime)}
                   </p>
                 </div>
               </div>
 
               <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
-                <div className="p-4 sm:p-5 border-b border-zinc-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-zinc-100 rounded-xl self-start">
-                    {(
-                      [
-                        { id: 'ALL', bn: 'সবসময়', en: 'All Time' },
-                        { id: 'TODAY', bn: 'আজ', en: 'Today' },
-                        { id: 'WEEK', bn: '৭ দিন', en: '7 Days' },
-                        { id: 'MONTH', bn: 'এই মাস', en: 'This Month' },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setTotalExpensePeriod(tab.id)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
-                          totalExpensePeriod === tab.id
-                            ? 'bg-white text-[#4F46E5] shadow-xs'
-                            : 'text-zinc-600 hover:text-zinc-900'
-                        }`}
-                      >
-                        {tr(tab.bn, tab.en)}
-                      </button>
-                    ))}
+                <div className="p-3.5 sm:p-5 border-b border-zinc-100 space-y-2.5">
+                  <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+                    <div className="inline-flex items-center gap-0.5 sm:gap-1 p-1 bg-zinc-100 rounded-xl flex-nowrap overflow-x-auto no-scrollbar max-w-full">
+                      {(
+                        [
+                          { id: 'ALL', bn: 'সবসময়', en: 'All Time' },
+                          { id: 'TODAY', bn: 'আজ', en: 'Today' },
+                          { id: 'WEEK', bn: '৭ দিন', en: '7 Days' },
+                          { id: 'MONTH', bn: 'এই মাস', en: 'This Month' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setTotalExpensePeriod(tab.id)}
+                          className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                            totalExpensePeriod === tab.id
+                              ? 'bg-white text-[#4F46E5] shadow-xs'
+                              : 'text-zinc-600 hover:text-zinc-900'
+                          }`}
+                        >
+                          {tr(tab.bn, tab.en)}
+                        </button>
+                      ))}
+                    </div>
+
+                    <ExpandableSearch
+                      value={totalExpenseSearch}
+                      onChange={setTotalExpenseSearch}
+                      placeholder={tr('খাত, মন্তব্য বা তারিখ খুঁজুন...', 'Search note or date...')}
+                      expandedWidthClass="w-full sm:w-80"
+                    />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative w-full">
                     <select
                       value={totalExpenseCategory}
                       onChange={(e) => setTotalExpenseCategory(e.target.value)}
-                      className="min-h-[38px] px-3 py-1.5 text-xs border border-zinc-200 rounded-xl bg-white focus:outline-none focus:border-[#4F46E5]"
+                      className="w-full min-h-[40px] pl-3 pr-10 py-1.5 text-xs border border-zinc-200 rounded-xl bg-white appearance-none focus:outline-none focus:border-[#4F46E5] cursor-pointer"
                     >
                       <option value="ALL">{tr('সকল ক্যাটাগরি', 'All Categories')}</option>
                       {EXPENSE_CATEGORIES.map((c) => (
@@ -11710,17 +11749,7 @@ export function AdminDashboard({
                         </option>
                       ))}
                     </select>
-
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={totalExpenseSearch}
-                        onChange={(e) => setTotalExpenseSearch(e.target.value)}
-                        placeholder={tr('খাত, মন্তব্য বা তারিখ খুঁজুন...', 'Search note or date...')}
-                        className="min-h-[38px] pl-8 pr-3 py-1.5 text-xs border border-zinc-200 rounded-xl w-56 focus:outline-none focus:border-[#4F46E5]"
-                      />
-                    </div>
+                    <ChevronDown className="w-4 h-4 text-zinc-500 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
 
@@ -11900,33 +11929,18 @@ export function AdminDashboard({
                 </form>
 
                 <div className="lg:col-span-8 bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <h2 className="font-display text-lg font-bold text-zinc-900">
+                  <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+                    <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900 truncate">
                       {tr('খরচের খতিয়ান ও ইতিহাস', 'Expense Ledger & History')} ({filteredExpensesHistory.length})
                     </h2>
-                    <div className="relative w-full sm:w-64">
-                      <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={expensesSearch}
-                        onChange={(e) => setExpensesSearch(e.target.value)}
-                        placeholder={tr(
-                          'খাত, মন্তব্য, টাকা বা তারিখ খুঁজুন...',
-                          'Search category, note, amount, or date...'
-                        )}
-                        className="w-full min-h-[42px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                      />
-                      {expensesSearch && (
-                        <button
-                          type="button"
-                          onClick={() => setExpensesSearch('')}
-                          aria-label={tr('খোঁজ মুছুন', 'Clear search')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                    <ExpandableSearch
+                      value={expensesSearch}
+                      onChange={setExpensesSearch}
+                      placeholder={tr(
+                        'খাত, মন্তব্য, টাকা বা তারিখ খুঁজুন...',
+                        'Search category, note, amount, or date...'
                       )}
-                    </div>
+                    />
                   </div>
 
                   {/* Mobile Cards */}
@@ -12070,20 +12084,18 @@ export function AdminDashboard({
               </div>
 
               <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <input
-                    type="text"
-                    value={invoiceSearch}
-                    onChange={(e) => setInvoiceSearch(e.target.value)}
-                    placeholder={tr('গ্রাহকের নাম, মোবাইল বা মেমো নং লিখে খুঁজুন...', 'Search by customer, phone, or memo no...')}
-                    className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs border border-zinc-200 rounded-xl w-full sm:w-80 focus:outline-none focus:border-[#4F46E5]"
-                  />
-                  <span className="text-xs text-zinc-500">
+                <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+                  <span className="text-xs text-zinc-500 whitespace-nowrap">
                     {tr('ফিল্টারকৃত ইনভয়েস:', 'Filtered Invoices:')}{' '}
                     <strong className="font-mono text-[#4F46E5]">
                       {completedInvoices.length} {tr('টি', '')}
                     </strong>
                   </span>
+                  <ExpandableSearch
+                    value={invoiceSearch}
+                    onChange={setInvoiceSearch}
+                    placeholder={tr('গ্রাহকের নাম, মোবাইল বা মেমো নং লিখে খুঁজুন...', 'Search by customer, phone, or memo no...')}
+                  />
                 </div>
 
                 {/* Mobile Invoice Cards */}
@@ -12227,147 +12239,395 @@ export function AdminDashboard({
 
           {/* ================= 11. GENERAL LEDGER (লেজার বুক) ================= */}
           {section === 'ledger' && canAccessSection('ledger') && (
-            <div className="space-y-6">
-              <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
-                {tr('লেজার বুক (General Ledger)', 'General Ledger')}
-              </h1>
+            <div className="space-y-5 sm:space-y-6">
+              {/* Top Title Bar + Add Entry Button */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-900">
+                  {tr('হিসাবের খাতা (Ledger)', 'General Ledger')}
+                </h1>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-white border border-zinc-200 border-b-2 border-b-rose-500 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('মোট ডেবিট (ব্যয়)', 'Total Debit (Out)')}</p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
-                    {formatBDT(ledgerData.totalDebit)}
-                  </p>
+                <button
+                  type="button"
+                  onClick={() => setShowLedgerModal(true)}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors shadow-xs shrink-0"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>{tr('এন্ট্রি যোগ করুন', 'Add Entry')}</span>
+                </button>
+              </div>
+
+              {/* 3 Gradient KPI Summary Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* 1. Total Debit */}
+                <div className="relative overflow-hidden bg-gradient-to-br from-rose-50/90 via-white to-rose-50/60 border border-rose-200/80 rounded-2xl p-5 shadow-xs">
+                  <div className="flex items-end justify-between gap-2">
+                    <div className="space-y-3">
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-rose-600 text-white shadow-sm shadow-rose-500/25 flex items-center justify-center">
+                        <TrendingUp className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-zinc-600">
+                          {tr('মোট ডেবিট (ব্যয়)', 'Total Debit (Out)')}
+                        </p>
+                        <p className="font-mono text-xl sm:text-2xl font-extrabold text-zinc-900 tabular-nums whitespace-nowrap mt-0.5">
+                          {formatBDT(ledgerData.totalDebit)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <svg
+                      viewBox="0 0 120 42"
+                      className="w-20 sm:w-24 h-10 shrink-0 overflow-visible"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={ledgerSparklines.debitPath}
+                        fill="none"
+                        stroke="#F43F5E"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </div>
                 </div>
-                <div className="bg-white border border-zinc-200 border-b-2 border-b-emerald-600 rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('মোট ক্রেডিট (আয়)', 'Total Credit (In)')}</p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
-                    {formatBDT(ledgerData.totalCredit)}
-                  </p>
+
+                {/* 2. Total Credit */}
+                <div className="relative overflow-hidden bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/60 border border-emerald-200/80 rounded-2xl p-5 shadow-xs">
+                  <div className="flex items-end justify-between gap-2">
+                    <div className="space-y-3">
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-500/25 flex items-center justify-center">
+                        <TrendingDown className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-zinc-600">
+                          {tr('মোট ক্রেডিট (আয়)', 'Total Credit (In)')}
+                        </p>
+                        <p className="font-mono text-xl sm:text-2xl font-extrabold text-zinc-900 tabular-nums whitespace-nowrap mt-0.5">
+                          {formatBDT(ledgerData.totalCredit)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <svg
+                      viewBox="0 0 120 42"
+                      className="w-20 sm:w-24 h-10 shrink-0 overflow-visible"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={ledgerSparklines.creditPath}
+                        fill="none"
+                        stroke="#10B981"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </div>
                 </div>
-                <div className="bg-white border border-zinc-200 border-b-2 border-b-[#4F46E5] rounded-2xl p-5 text-center space-y-1">
-                  <p className="text-xs text-zinc-500">{tr('চলতি ব্যালেন্স', 'Current Balance')}</p>
-                  <p className="font-mono text-2xl font-bold text-[#4F46E5] tabular-nums">
-                    {formatBDT(ledgerData.currentBalance)}
-                  </p>
+
+                {/* 3. Current Balance (Dark Luxury Card) */}
+                <div className="relative overflow-hidden bg-gradient-to-br from-[#12162C] via-[#1B2042] to-[#3B2618] border border-amber-500/35 rounded-2xl p-5 shadow-md text-white">
+                  <div className="space-y-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/35 text-amber-300 flex items-center justify-center">
+                      <Wallet className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-zinc-300">
+                        {tr('চলতি ব্যালেন্স (Balance)', 'Current Balance')}
+                      </p>
+                      <p className="font-mono text-xl sm:text-2xl font-extrabold text-amber-300 tabular-nums whitespace-nowrap mt-0.5">
+                        {formatBDT(ledgerData.currentBalance)}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <input
-                    type="text"
-                    value={ledgerSearch}
-                    onChange={(e) => setLedgerSearch(e.target.value)}
-                    placeholder={tr('বিবরণ বা তারিখ লিখে খুঁজুন...', 'Search by description or date...')}
-                    className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs border border-zinc-200 rounded-xl w-full sm:w-80 focus:outline-none focus:border-[#4F46E5]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLedgerModal(true)}
-                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer"
-                  >
-                    <PlusCircle className="w-4 h-4" />
-                    {tr('এন্ট্রি যোগ করুন', 'Add Entry')}
-                  </button>
+              {/* Ledger Entries Table Card */}
+              <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+                {/* Single-Line Filter Pills (Left) & Left-Expanding Search Bar (Right, 0.5s) */}
+                <div className="space-y-2.5">
+                  <div className="relative flex items-center justify-between gap-2 min-h-[40px]">
+                    <div
+                      className={`flex items-center gap-1.5 pr-11 flex-wrap sm:flex-nowrap transition-opacity duration-500 ${
+                        ledgerSearchOpen || ledgerSearch.length > 0
+                          ? 'opacity-0 pointer-events-none lg:opacity-100 lg:pointer-events-auto'
+                          : 'opacity-100'
+                      }`}
+                    >
+                      {[
+                        { id: 'ALL' as const, label: tr('সব', 'All') },
+                        { id: 'CREDIT' as const, label: tr('আয়', 'Credit') },
+                        { id: 'DEBIT' as const, label: tr('ব্যয়', 'Debit') },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setLedgerTypeFilter(tab.id)}
+                          className={`min-h-[34px] px-3 sm:px-3.5 py-1 text-xs font-semibold rounded-full border cursor-pointer transition-colors ${
+                            ledgerTypeFilter === tab.id
+                              ? 'bg-[#EEF0FF] border-[#4F46E5] text-[#4F46E5]'
+                              : 'bg-zinc-50 border-zinc-200 text-zinc-600 hover:bg-zinc-100'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowLedgerDateInput((prev) => !prev)}
+                        className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1 text-xs font-semibold rounded-full border cursor-pointer transition-colors ${
+                          showLedgerDateInput || ledgerDateFilter
+                            ? 'bg-[#EEF0FF] border-[#4F46E5] text-[#4F46E5]'
+                            : 'bg-zinc-50 border-zinc-200 text-zinc-600 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>{tr('ফিল্টার', 'Filter')}</span>
+                      </button>
+                    </div>
+
+                    {/* Right-Anchored Leftward Expanding Search Bar (0.5s transition) */}
+                    <div
+                      className={`absolute right-0 top-1/2 -translate-y-1/2 z-10 flex items-center h-9 sm:h-[38px] overflow-hidden border transition-all duration-500 ease-out ${
+                        ledgerSearchOpen || ledgerSearch.length > 0
+                          ? 'w-full lg:w-72 xl:w-80 rounded-xl bg-white border-[#4F46E5]/50 ring-2 ring-[#4F46E5]/15 shadow-xs'
+                          : 'w-9 rounded-full bg-zinc-50 hover:bg-[#EEF0FF] border-zinc-200 hover:border-[#4F46E5]/30'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!(ledgerSearchOpen || ledgerSearch.length > 0)) {
+                            setLedgerSearchOpen(true);
+                            setTimeout(() => ledgerSearchInputRef.current?.focus(), 60);
+                          } else {
+                            ledgerSearchInputRef.current?.focus();
+                          }
+                        }}
+                        title={tr('খুঁজুন', 'Search')}
+                        aria-label={tr('খুঁজুন', 'Search')}
+                        className={`w-9 h-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          ledgerSearchOpen || ledgerSearch.length > 0
+                            ? 'text-[#4F46E5]'
+                            : 'text-zinc-600 hover:text-[#4F46E5]'
+                        }`}
+                      >
+                        <Search className="w-4 h-4" />
+                      </button>
+
+                      <input
+                        ref={ledgerSearchInputRef}
+                        type="text"
+                        value={ledgerSearch}
+                        onChange={(e) => setLedgerSearch(e.target.value)}
+                        placeholder={tr(
+                          'বিবরণ বা তারিখ লিখে খুঁজুন...',
+                          'Search by description or date...'
+                        )}
+                        tabIndex={ledgerSearchOpen || ledgerSearch.length > 0 ? 0 : -1}
+                        className={`flex-1 min-w-0 h-full bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 outline-none transition-opacity duration-300 ${
+                          ledgerSearchOpen || ledgerSearch.length > 0
+                            ? 'opacity-100 pr-1'
+                            : 'opacity-0 pointer-events-none w-0 p-0'
+                        }`}
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLedgerSearch('');
+                          setLedgerSearchOpen(false);
+                        }}
+                        tabIndex={ledgerSearchOpen || ledgerSearch.length > 0 ? 0 : -1}
+                        title={tr('বন্ধ করুন', 'Close')}
+                        aria-label={tr('বন্ধ করুন', 'Close')}
+                        className={`h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center shrink-0 cursor-pointer transition-all duration-300 ${
+                          ledgerSearchOpen || ledgerSearch.length > 0
+                            ? 'w-7 mr-1.5 opacity-100'
+                            : 'w-0 mr-0 opacity-0 pointer-events-none overflow-hidden'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Inline Date Filter Input */}
+                  {showLedgerDateInput && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <input
+                        type="date"
+                        value={ledgerDateFilter}
+                        onChange={(e) => setLedgerDateFilter(e.target.value)}
+                        className="min-h-[36px] px-3 py-1 text-xs border border-zinc-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
+                      />
+                      {ledgerDateFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setLedgerDateFilter('')}
+                          title={tr('তারিখ ফিল্টার মুছুন', 'Clear date filter')}
+                          className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Mobile Ledger Cards */}
-                <div className="md:hidden divide-y divide-zinc-100">
+                <div className="md:hidden divide-y divide-zinc-200/80 rounded-xl border border-zinc-200 overflow-hidden">
                   {filteredLedger.length === 0 ? (
                     <div className="py-10 text-center text-xs text-zinc-500">
                       {tr('লেজার বুকে কোনো এন্ট্রি নেই।', 'No entries in the general ledger.')}
                     </div>
                   ) : (
-                    filteredLedger.map((entry) => (
-                      <div key={entry.id} className="py-3.5 space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-zinc-900">
-                              {entry.description}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              {new Date(entry.createdAt).toLocaleString()}
-                              {entry.invoiceNo ? ` · ${entry.invoiceNo}` : ''}
-                            </p>
+                    filteredLedger.map((entry, idx) => (
+                      <div
+                        key={entry.id}
+                        className={`px-3.5 py-3.5 space-y-2 ${
+                          idx % 2 === 1 ? 'bg-indigo-50/70' : 'bg-white'
+                        }`}
+                      >
+                        {entry.invoiceNo && (
+                          <div>
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-white border border-zinc-200 font-mono text-[10px] font-medium text-zinc-700">
+                              {entry.invoiceNo}
+                            </span>
                           </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2.5">
+                          <p className="text-xs leading-relaxed font-medium text-zinc-900 min-w-0 flex-1">
+                            {entry.description}
+                          </p>
+
                           <div className="text-right font-mono tabular-nums shrink-0">
                             {entry.credit > 0 && (
-                              <p className="text-xs font-bold text-emerald-700">
-                                + {formatBDT(entry.credit)}
-                              </p>
+                              <span className="inline-block px-2.5 py-1 rounded-md bg-emerald-100/85 text-xs font-bold text-emerald-800">
+                                + {Number(entry.credit || 0).toLocaleString('en-US')}
+                              </span>
                             )}
                             {entry.debit > 0 && (
-                              <p className="text-xs font-bold text-rose-600">
-                                - {formatBDT(entry.debit)}
-                              </p>
+                              <span className="inline-block px-2.5 py-1 rounded-md bg-rose-100/85 text-xs font-bold text-rose-700">
+                                - {Number(entry.debit || 0).toLocaleString('en-US')}
+                              </span>
                             )}
-                            <p className="text-[11px] text-zinc-500">
-                              {tr('ব্যালেন্স:', 'Bal:')} {formatBDT(entry.runningBalance)}
-                            </p>
                           </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <p className="text-[11px] text-zinc-500">
+                            {new Date(entry.createdAt).toLocaleDateString('en-GB')}
+                          </p>
+                          <p className="text-xs font-mono tabular-nums font-bold text-zinc-950 shrink-0">
+                            <span className="font-sans text-[11px] font-semibold text-zinc-600 mr-1">
+                              {tr('ব্যালেন্স:', 'Bal:')}
+                            </span>
+                            {Number(entry.runningBalance || 0).toLocaleString('en-US')}
+                          </p>
                         </div>
                       </div>
                     ))
                   )}
                 </div>
 
-                <div className="hidden md:block overflow-x-auto">
+                {/* Desktop Ledger Table */}
+                <div className="hidden md:block overflow-x-auto rounded-xl border border-zinc-200">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
-                      <tr className="bg-zinc-50 border-b border-zinc-200 text-xs text-zinc-500">
-                        <th className="py-3 px-4 font-medium">{tr('তারিখ ও সময়', 'Date & Time')}</th>
-                        <th className="py-3 px-4 font-medium">{tr('ইনভয়েস নং', 'Invoice No.')}</th>
-                        <th className="py-3 px-4 font-medium">{tr('বিবরণ', 'Description')}</th>
-                        <th className="py-3 px-4 font-medium text-right text-rose-600">
-                          {tr('ডেবিট (ব্যয় - ৳)', 'Debit (Out - ৳)')}
+                      <tr className="border-b border-zinc-200 text-xs divide-x divide-zinc-200/80">
+                        <th className="py-3.5 px-4 font-bold text-zinc-800 bg-zinc-100">
+                          {tr('তারিখ ও সময়', 'Date & Time')}
                         </th>
-                        <th className="py-3 px-4 font-medium text-right text-emerald-700">
-                          {tr('ক্রেডিট (আয় - ৳)', 'Credit (In - ৳)')}
+                        <th className="py-3.5 px-4 font-bold text-zinc-800 bg-slate-200/75">
+                          {tr('ইনভয়েস নং', 'Invoice No.')}
                         </th>
-                        <th className="py-3 px-4 font-medium text-right">
-                          {tr('চলমান ব্যালেন্স (৳)', 'Running Balance (৳)')}
+                        <th className="py-3.5 px-4 font-bold text-zinc-800 bg-zinc-100">
+                          {tr('বিবরণ', 'Description')}
+                        </th>
+                        <th className="py-3.5 px-4 font-bold text-right text-rose-700 bg-slate-200/75">
+                          {tr('ডেবিট (ব্যয়)', 'Debit (Out)')}
+                        </th>
+                        <th className="py-3.5 px-4 font-bold text-right text-emerald-800 bg-zinc-100">
+                          {tr('ক্রেডিট (আয়)', 'Credit (In)')}
+                        </th>
+                        <th className="py-3.5 px-4 font-bold text-right text-zinc-900 bg-slate-200/75">
+                          {tr('চলমান ব্যালেন্স', 'Running Balance')}
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-zinc-200/80">
                       {filteredLedger.length === 0 ? (
                         <tr>
                           <td
                             colSpan={6}
-                            className="py-10 text-center text-xs text-zinc-500"
+                            className="py-12 text-center text-xs text-zinc-500"
                           >
                             {tr('লেজার বুকে কোনো এন্ট্রি নেই।', 'No entries in the general ledger.')}
                           </td>
                         </tr>
                       ) : (
-                        filteredLedger.map((entry) => (
-                          <tr key={entry.id} className="hover:bg-zinc-50">
-                            <td className="py-3 px-4 text-xs text-zinc-700">
-                              {new Date(entry.createdAt).toLocaleDateString(
-                                'en-GB'
-                              )}
-                              <span className="block text-[11px] text-zinc-400">
-                                {new Date(entry.createdAt).toLocaleTimeString()}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 font-mono text-xs text-sky-700">
-                              {entry.invoiceNo || '—'}
-                            </td>
-                            <td className="py-3 px-4 text-xs sm:text-sm text-zinc-900">
-                              {entry.description}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-600 font-medium">
-                              {entry.debit > 0 ? formatBDT(entry.debit) : '—'}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-medium">
-                              {entry.credit > 0 ? formatBDT(entry.credit) : '—'}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-800">
-                              {formatBDT(entry.runningBalance)}
-                            </td>
-                          </tr>
-                        ))
+                        filteredLedger.map((entry, idx) => {
+                          const isAltRow = idx % 2 === 1;
+                          const evenColTint = isAltRow ? 'bg-indigo-100/65' : 'bg-slate-100/85';
+
+                          return (
+                            <tr
+                              key={entry.id}
+                              className={`${
+                                isAltRow ? 'bg-indigo-50/70' : 'bg-white'
+                              } hover:bg-[#EEF0FF]/80 transition-colors divide-x divide-zinc-200/75`}
+                            >
+                              <td className="py-3.5 px-4 text-xs text-zinc-800 whitespace-nowrap">
+                                <span className="font-medium block">
+                                  {new Date(entry.createdAt).toLocaleDateString('en-GB')}
+                                </span>
+                                <span className="block text-[11px] text-zinc-500 mt-0.5">
+                                  {new Date(entry.createdAt).toLocaleTimeString()}
+                                </span>
+                              </td>
+                              <td className={`py-3.5 px-4 whitespace-nowrap ${evenColTint}`}>
+                                {entry.invoiceNo ? (
+                                  <span className="inline-block px-2.5 py-1 rounded-lg bg-white border border-zinc-200 font-mono text-[11px] font-medium text-zinc-700">
+                                    {entry.invoiceNo}
+                                  </span>
+                                ) : (
+                                  <span className="text-zinc-400 text-xs">—</span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-xs sm:text-sm text-zinc-800 font-medium">
+                                {entry.description}
+                              </td>
+                              <td className={`py-3.5 px-4 text-right whitespace-nowrap ${evenColTint}`}>
+                                {entry.debit > 0 ? (
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-rose-100/85 text-rose-700 font-mono text-xs font-bold tabular-nums">
+                                    {Number(entry.debit || 0).toLocaleString('en-US')}
+                                  </span>
+                                ) : (
+                                  <span className="text-zinc-400 text-xs">—</span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                {entry.credit > 0 ? (
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-100/85 text-emerald-800 font-mono text-xs font-bold tabular-nums">
+                                    {Number(entry.credit || 0).toLocaleString('en-US')}
+                                  </span>
+                                ) : (
+                                  <span className="text-zinc-400 text-xs">—</span>
+                                )}
+                              </td>
+                              <td
+                                className={`py-3.5 px-4 text-right font-mono text-sm tabular-nums font-bold text-zinc-900 whitespace-nowrap ${evenColTint}`}
+                              >
+                                {Number(entry.runningBalance || 0).toLocaleString('en-US')}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -12560,8 +12820,8 @@ export function AdminDashboard({
 
                 {/* Right Column: Staff Directory */}
                 <div className="lg:col-span-8 bg-white border border-zinc-200 rounded-2xl overflow-hidden">
-                  <div className="p-4 sm:p-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
+                  <div className="relative p-4 sm:p-5 border-b border-zinc-200 flex items-start sm:items-center justify-between gap-2">
+                    <div className="min-w-0 pr-2">
                       <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
                         {tr('স্টাফ তালিকা', 'Staff Directory')} ({filteredStaff.length} {tr('জন', 'members')})
                       </h2>
@@ -12569,14 +12829,12 @@ export function AdminDashboard({
                         {tr('দোকানের সকল কর্মচারীর তথ্য ও বর্তমান অবস্থা', 'Information and current status of all store employees')}
                       </p>
                     </div>
-                    <div className="relative w-full sm:w-64">
-                      <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
+                    <div className="relative w-9 h-9 sm:h-[38px] shrink-0">
+                      <ExpandableSearch
                         value={staffSearch}
-                        onChange={(e) => setStaffSearch(e.target.value)}
+                        onChange={setStaffSearch}
                         placeholder={tr('নাম, মোবাইল বা পদবি খুঁজুন...', 'Search name, mobile, or role...')}
-                        className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-xs sm:text-sm border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                        expandedWidthClass="w-[calc(100vw-4rem)] max-w-[340px] sm:w-72"
                       />
                     </div>
                   </div>
@@ -14100,8 +14358,8 @@ export function AdminDashboard({
 
                   {/* Date-wise & Memo-wise Purchase History with Memo, PDF & Return */}
                   <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
+                    <div className="relative flex items-start sm:items-center justify-between gap-2">
+                      <div className="min-w-0 pr-2">
                         <h2 className="font-display text-base font-bold text-zinc-900">
                           {tr(
                             'তারিখ অনুযায়ী পণ্য ক্রয়ের তালিকা ও মেমো',
@@ -14117,28 +14375,16 @@ export function AdminDashboard({
                           )}
                         </p>
                       </div>
-                      <div className="relative w-full sm:w-80">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
+                      <div className="relative w-9 h-9 sm:h-[38px] shrink-0">
+                        <ExpandableSearch
                           value={supplierDetailSearch}
-                          onChange={(e) => setSupplierDetailSearch(e.target.value)}
+                          onChange={setSupplierDetailSearch}
                           placeholder={tr(
                             'মেমো নং, পণ্য, পেমেন্ট বা তারিখ খুঁজুন...',
                             'Search memo #, product, payment, or date...'
                           )}
-                          className="w-full min-h-[42px] sm:min-h-[38px] pl-10 pr-8 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
+                          expandedWidthClass="w-[calc(100vw-4rem)] max-w-[340px] sm:w-80"
                         />
-                        {supplierDetailSearch && (
-                          <button
-                            type="button"
-                            onClick={() => setSupplierDetailSearch('')}
-                            aria-label={tr('খোঁজ মুছুন', 'Clear search')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
                     </div>
 
@@ -14628,20 +14874,15 @@ export function AdminDashboard({
                   </div>
 
                   <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="relative flex-1 sm:max-w-sm">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={supplierTableSearch}
-                          onChange={(e) => setSupplierTableSearch(e.target.value)}
-                          placeholder={tr('সাপ্লায়ারের নাম, মোবাইল বা প্রতিষ্ঠান খুঁজুন...', 'Search supplier name, mobile, or company...')}
-                          className="w-full min-h-[44px] sm:min-h-[38px] pl-10 pr-4 py-2 text-xs border border-zinc-200 rounded-xl focus:outline-none focus:border-[#4F46E5]"
-                        />
-                      </div>
-                      <span className="text-xs text-zinc-500">
+                    <div className="relative flex items-center justify-between gap-2 min-h-[38px] pr-11">
+                      <span className="text-xs text-zinc-500 whitespace-nowrap">
                         {tr('মোট', 'Total')} {filteredSupplierSummaries.length} {tr('জন সাপ্লায়ার', 'suppliers')}
                       </span>
+                      <ExpandableSearch
+                        value={supplierTableSearch}
+                        onChange={setSupplierTableSearch}
+                        placeholder={tr('সাপ্লায়ারের নাম, মোবাইল বা প্রতিষ্ঠান খুঁজুন...', 'Search supplier name, mobile, or company...')}
+                      />
                     </div>
 
                     {/* Mobile Cards */}
@@ -15123,692 +15364,877 @@ export function AdminDashboard({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                <form
-                  onSubmit={handleSaveShopSettings}
-                  className="xl:col-span-8 bg-white border border-zinc-200 rounded-2xl p-5 sm:p-7 space-y-6"
-                >
-                  {/* Shop Logo Section */}
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-5 border-b border-zinc-100">
-                    <div className="w-20 h-20 rounded-2xl border border-zinc-200 bg-zinc-50 flex items-center justify-center overflow-hidden shrink-0">
-                      {cfgLogoUrl ? (
-                        <img
-                          src={cfgLogoUrl}
-                          alt={cfgShopName || 'Shop Logo'}
-                          className="w-full h-full object-contain p-1.5"
-                        />
-                      ) : (
-                        <Store className="w-8 h-8 text-zinc-400" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-2.5">
-                      <div>
-                        <h2 className="text-sm font-semibold text-zinc-900">
-                          {tr('দোকানের লোগো (Shop Logo)', 'Shop Logo')}
-                        </h2>
-                        <p className="text-xs text-zinc-500">
-                          {tr(
-                            'কম্পিউটার বা মোবাইল থেকে লোগো আপলোড করুন অথবা সরাসরি ইমেজ লিংক দিন।',
-                            'Upload a logo image from your device or paste an image URL.'
-                          )}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl cursor-pointer transition-colors">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{tr('লোগো আপলোড করুন', 'Upload Logo')}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={handleLogoFileUpload}
-                            className="hidden"
-                          />
-                        </label>
-                        {cfgLogoUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setCfgLogoUrl('')}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{tr('লোগো মুছুন', 'Remove Logo')}</span>
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        value={cfgLogoUrl.startsWith('data:') ? '' : cfgLogoUrl}
-                        onChange={(e) => setCfgLogoUrl(e.target.value)}
-                        placeholder={
-                          cfgLogoUrl.startsWith('data:')
-                            ? tr('আপলোডকৃত লোগো ব্যবহৃত হচ্ছে (অথবা নতুন URL লিখুন)', 'Uploaded logo active (or paste URL)')
-                            : 'https://example.com/logo.png'
-                        }
-                        className="w-full px-3.5 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Primary Shop Identity Fields */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                        {tr('দোকানের নাম (Shop Name) *', 'Shop Name *')}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={cfgShopName}
-                        onChange={(e) => setCfgShopName(e.target.value)}
-                        placeholder={tr('যেমন: LM SHOES', 'e.g. LM SHOES')}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                        {tr('প্রোপ্রাইটরের নাম (Proprietor Name)', 'Proprietor Name')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cfgProprietorName}
-                        onChange={(e) => setCfgProprietorName(e.target.value)}
-                        placeholder={tr('মালিক / প্রোপ্রাইটরের নাম', 'Owner / Proprietor Name')}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                        {tr('ট্যাগলাইন / ব্যবসার ধরন', 'Business Tagline')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cfgTagline}
-                        onChange={(e) => setCfgTagline(e.target.value)}
-                        placeholder="Footwear & Wholesale Distribution"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                        {tr('মোবাইল / হটলাইন নম্বর', 'Phone Number')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cfgPhone}
-                        onChange={(e) => setCfgPhone(e.target.value)}
-                        placeholder="+880 1700-000000"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                        {tr('ইমেইল ঠিকানা', 'Email Address')}
-                      </label>
-                      <input
-                        type="email"
-                        value={cfgEmail}
-                        onChange={(e) => setCfgEmail(e.target.value)}
-                        placeholder="billing@yourshop.com"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                        {tr('ওয়েবসাইট / ফেসবুক পেজ', 'Website / Page URL')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cfgWebsite}
-                        onChange={(e) => setCfgWebsite(e.target.value)}
-                        placeholder="https://yourshop.com"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                      {tr('দোকানের সম্পূর্ণ ঠিকানা (Address)', 'Shop Address')}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={cfgAddress}
-                      onChange={(e) => setCfgAddress(e.target.value)}
-                      placeholder={tr('দোকান নং, মার্কেট, এলাকা, শহর...', 'Shop no, Market, Area, City...')}
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
-                      {tr('ক্যাশ মেমো / ইনভয়েস ফুটার নোট', 'Cash Memo / Invoice Footer Note')}
-                    </label>
-                    <input
-                      type="text"
-                      value={cfgMemoFooterNote}
-                      onChange={(e) => setCfgMemoFooterNote(e.target.value)}
-                      placeholder="Thank you for your business."
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5]"
-                    />
-                  </div>
-
-                  <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
-                    <button
-                      type="submit"
-                      disabled={cfgSaving}
-                      className="min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-60 rounded-xl cursor-pointer transition-colors"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>
-                        {cfgSaving
-                          ? tr('সেভ হচ্ছে...', 'Saving...')
-                          : tr('সেটিংস আপডেট করুন', 'Save Shop Settings')}
-                      </span>
-                    </button>
-                  </div>
-                </form>
-
-                {/* Live Preview Card */}
-                <div className="xl:col-span-4 space-y-4">
-                  <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                    <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                      <h2 className="font-display text-base font-bold text-zinc-900">
-                        {tr('লাইভ প্রিভিউ (মেমো ও হেডার)', 'Live Branding Preview')}
-                      </h2>
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#EEF0FF] text-[#4F46E5]">
-                        {tr('অটো সিঙ্ক', 'Auto Sync')}
-                      </span>
-                    </div>
-
-                    <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 space-y-3">
-                      <div className="flex items-start gap-3">
-                        {cfgLogoUrl ? (
-                          <img
-                            src={cfgLogoUrl}
-                            alt={cfgShopName || 'Shop'}
-                            className="w-12 h-12 rounded-xl object-contain border border-zinc-200 bg-white shrink-0"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-xl bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
-                            <Store className="w-6 h-6" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <h3 className="font-display text-lg font-bold text-zinc-900 truncate">
-                            {cfgShopName || 'LM SHOES'}
-                          </h3>
-                          {cfgTagline && (
-                            <p className="text-xs text-zinc-500 truncate">{cfgTagline}</p>
-                          )}
-                          {cfgProprietorName && (
-                            <p className="text-xs font-medium text-zinc-700 mt-1">
-                              {tr('প্রোপ্রাইটর:', 'Proprietor:')} {cfgProprietorName}
-                            </p>
-                          )}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 lg:gap-6 items-start">
+                {/* LEFT MAIN COLUMN: Logo + Info Form + Pages + Sidebar Order */}
+                <div className="xl:col-span-8 space-y-5 lg:space-y-6">
+                  <form onSubmit={handleSaveShopSettings} className="space-y-5 lg:space-y-6">
+                    {/* 1. Shop Logo Card (Dark Gradient Showcase) */}
+                    <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div
+                          onClick={() => toggleSettingsSection('shopLogo')}
+                          className="min-w-0 flex-1 cursor-pointer"
+                        >
+                          <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
+                            {tr('দোকানের লোগো (Shop Logo)', 'Shop Logo')}
+                          </h2>
+                          <p className="text-xs text-zinc-500 mt-0.5">
+                            {tr(
+                              'লোগো আপলোড করুন বা সরাসরি ইমেজ লিংক দিন — মেমো ও হেডারে দেখাবে।',
+                              'Upload a logo or paste an image URL for cash memos and storefront header.'
+                            )}
+                          </p>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleSettingsSection('shopLogo')}
+                          aria-expanded={!settingsCollapsed.shopLogo}
+                          title={
+                            settingsCollapsed.shopLogo
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          aria-label={
+                            settingsCollapsed.shopLogo
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          className="w-8 h-8 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform duration-200 ${
+                              settingsCollapsed.shopLogo ? '' : 'rotate-180'
+                            }`}
+                          />
+                        </button>
                       </div>
 
-                      <div className="pt-2 border-t border-zinc-200 space-y-1.5 text-xs text-zinc-600">
-                        {cfgAddress && (
-                          <p className="flex items-start gap-2">
-                            <MapPin className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
-                            <span>{cfgAddress}</span>
-                          </p>
-                        )}
-                        {cfgPhone && (
-                          <p className="flex items-center gap-2">
-                            <Phone className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                            <span>{cfgPhone}</span>
-                          </p>
-                        )}
-                        {cfgEmail && (
-                          <p className="flex items-center gap-2">
-                            <Mail className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                            <span>{cfgEmail}</span>
-                          </p>
-                        )}
-                        {cfgWebsite && (
-                          <p className="flex items-center gap-2">
-                            <Globe className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                            <span className="truncate">{cfgWebsite}</span>
-                          </p>
-                        )}
-                      </div>
+                      {!settingsCollapsed.shopLogo && (
+                        <div className="rounded-2xl bg-gradient-to-br from-[#14192E] via-[#1C2342] to-[#2C1F52] p-4 sm:p-5 border border-indigo-950/60 shadow-inner">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
+                            <label className="group relative w-full sm:w-52 h-28 rounded-xl border border-dashed border-indigo-300/40 bg-white/[0.04] hover:bg-white/[0.08] hover:border-indigo-300/70 flex flex-col items-center justify-center overflow-hidden cursor-pointer transition-all shrink-0 p-2">
+                              {cfgLogoUrl ? (
+                                <img
+                                  src={cfgLogoUrl}
+                                  alt={cfgShopName || 'Shop Logo'}
+                                  className="max-h-full max-w-full object-contain rounded-lg"
+                                />
+                              ) : (
+                                <div className="flex flex-col items-center gap-1.5 text-indigo-200/80 group-hover:text-white transition-colors">
+                                  <Store className="w-8 h-8" />
+                                  <span className="text-[11px] font-medium">
+                                    {tr('লোগো প্রিভিউ', 'Logo Preview')}
+                                  </span>
+                                </div>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleLogoFileUpload}
+                                className="hidden"
+                              />
+                            </label>
 
-                      {cfgMemoFooterNote && (
-                        <p className="pt-2 border-t border-dashed border-zinc-200 text-[11px] text-zinc-500 italic">
-                          {cfgMemoFooterNote}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
+                            <div className="flex-1 min-w-0 space-y-2.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 border border-white/20 rounded-xl cursor-pointer transition-colors backdrop-blur-xs">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>{tr('লোগো আপলোড করুন', 'Upload Logo')}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={handleLogoFileUpload}
+                                    className="hidden"
+                                  />
+                                </label>
+                                {cfgLogoUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCfgLogoUrl('')}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-200 bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/30 rounded-xl cursor-pointer transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{tr('লোগো মুছুন', 'Remove Logo')}</span>
+                                  </button>
+                                )}
+                              </div>
 
-              {/* Pages Visibility Settings Section */}
-              <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-7 space-y-4">
-                <div className="border-b border-zinc-100 pb-3">
-                  <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
-                    {tr('Pages (পেজসমূহ)', 'Pages')}
-                  </h2>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    {tr(
-                      'এখান থেকে পেজ অন/অফ করলে তা প্যানেল/সাইটে দেখাবে অথবা হাইড থাকবে।',
-                      'Control whether listed pages are visible or hidden across the panel.'
-                    )}
-                  </p>
-                </div>
+                              <p className="text-[11px] text-indigo-100/75">
+                                {tr(
+                                  'কম্পিউটার বা মোবাইল থেকে লোগো আপলোড করুন অথবা নিচে সরাসরি ইমেজ লিংক দিন।',
+                                  'Upload from device or paste a direct image URL below.'
+                                )}
+                              </p>
 
-                <div className="space-y-3">
-                  {/* 1. Add Product Page */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-zinc-50 border border-zinc-200">
-                    <div>
-                      <p className="text-sm font-semibold text-zinc-900">
-                        {tr('Add Product (পণ্য যোগ করুন)', 'Add Product')}
-                      </p>
-                      <p className="text-xs text-zinc-500 mt-0.5">
-                        {isAddProductPageVisible
-                          ? tr(
-                              'বর্তমানে চালু আছে — Add Product পেজ মেনুতে দেখা যাচ্ছে।',
-                              'Currently ON — Add Product page is visible.'
-                            )
-                          : tr(
-                              'বর্তমানে বন্ধ আছে — Add Product পেজ হাইড রাখা হয়েছে।',
-                              'Currently OFF — Add Product page is hidden.'
-                            )}
-                      </p>
-                    </div>
-
-                    <div
-                      role="radiogroup"
-                      aria-label={tr('Add Product পেজ দৃশ্যমানতা', 'Add Product Page Visibility')}
-                      className="flex items-center gap-3 shrink-0"
-                    >
-                      <label
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                          isAddProductPageVisible
-                            ? 'bg-[#EEF0FF] border-[#4F46E5] text-[#4F46E5]'
-                            : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="page-visibility-add-product"
-                          value="on"
-                          disabled={savingPageVisibility}
-                          checked={isAddProductPageVisible}
-                          onChange={() => handleTogglePageVisibility('addProduct', true)}
-                          className="w-4 h-4 accent-[#4F46E5] cursor-pointer"
-                        />
-                        <span>{tr('চালু (On)', 'On')}</span>
-                      </label>
-
-                      <label
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                          !isAddProductPageVisible
-                            ? 'bg-rose-50 border-rose-400 text-rose-700'
-                            : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="page-visibility-add-product"
-                          value="off"
-                          disabled={savingPageVisibility}
-                          checked={!isAddProductPageVisible}
-                          onChange={() => handleTogglePageVisibility('addProduct', false)}
-                          className="w-4 h-4 accent-rose-600 cursor-pointer"
-                        />
-                        <span>{tr('বন্ধ (Off)', 'Off')}</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* 2. Website Wholesale Page */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-zinc-50 border border-zinc-200">
-                    <div>
-                      <p className="text-sm font-semibold text-zinc-900">
-                        {tr('Wholesale (ওয়েবসাইট হোলসেল পেজ)', 'Website Wholesale Page')}
-                      </p>
-                      <p className="text-xs text-zinc-500 mt-0.5">
-                        {isWholesalePortalPageVisible
-                          ? tr(
-                              'বর্তমানে চালু আছে — ওয়েবসাইট থেকে হোলসেলাররা অর্ডার দিতে পারছেন।',
-                              'Currently ON — Approved wholesalers can view /wholesale and submit orders.'
-                            )
-                          : tr(
-                              'বর্তমানে বন্ধ আছে — ওয়েবসাইটের হোলসেল পেজ ও অনলাইন হোলসেল অর্ডার বন্ধ রাখা হয়েছে।',
-                              'Currently OFF — Website /wholesale page and online wholesale orders are disabled.'
-                            )}
-                      </p>
-                    </div>
-
-                    <div
-                      role="radiogroup"
-                      aria-label={tr('ওয়েবসাইট হোলসেল পেজ দৃশ্যমানতা', 'Website Wholesale Page Visibility')}
-                      className="flex items-center gap-3 shrink-0"
-                    >
-                      <label
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                          isWholesalePortalPageVisible
-                            ? 'bg-[#EEF0FF] border-[#4F46E5] text-[#4F46E5]'
-                            : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="page-visibility-wholesale-portal"
-                          value="on"
-                          disabled={savingPageVisibility}
-                          checked={isWholesalePortalPageVisible}
-                          onChange={() => handleTogglePageVisibility('wholesalePortal', true)}
-                          className="w-4 h-4 accent-[#4F46E5] cursor-pointer"
-                        />
-                        <span>{tr('চালু (On)', 'On')}</span>
-                      </label>
-
-                      <label
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                          !isWholesalePortalPageVisible
-                            ? 'bg-rose-50 border-rose-400 text-rose-700'
-                            : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="page-visibility-wholesale-portal"
-                          value="off"
-                          disabled={savingPageVisibility}
-                          checked={!isWholesalePortalPageVisible}
-                          onChange={() => handleTogglePageVisibility('wholesalePortal', false)}
-                          className="w-4 h-4 accent-rose-600 cursor-pointer"
-                        />
-                        <span>{tr('বন্ধ (Off)', 'Off')}</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* 3. Admin Wholesale Order Page */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-zinc-50 border border-zinc-200">
-                    <div>
-                      <p className="text-sm font-semibold text-zinc-900">
-                        {tr('Wholesale Order Page (হোলসেল অর্ডার পেজ)', 'Wholesale Order Page')}
-                      </p>
-                      <p className="text-xs text-zinc-500 mt-0.5">
-                        {isWholesaleOrderPageVisible
-                          ? tr(
-                              'বর্তমানে চালু আছে — অ্যাডমিন মেনুতে হোলসেল অর্ডার পেজ দেখা যাচ্ছে।',
-                              'Currently ON — Wholesale Order page is visible in admin menu.'
-                            )
-                          : tr(
-                              'বর্তমানে বন্ধ আছে — অ্যাডমিন মেনু থেকে হোলসেল অর্ডার পেজ হাইড রাখা হয়েছে।',
-                              'Currently OFF — Wholesale Order page is hidden from admin menu.'
-                            )}
-                      </p>
-                    </div>
-
-                    <div
-                      role="radiogroup"
-                      aria-label={tr('হোলসেল অর্ডার পেজ দৃশ্যমানতা', 'Wholesale Order Page Visibility')}
-                      className="flex items-center gap-3 shrink-0"
-                    >
-                      <label
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                          isWholesaleOrderPageVisible
-                            ? 'bg-[#EEF0FF] border-[#4F46E5] text-[#4F46E5]'
-                            : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="page-visibility-wholesale-order"
-                          value="on"
-                          disabled={savingPageVisibility}
-                          checked={isWholesaleOrderPageVisible}
-                          onChange={() => handleTogglePageVisibility('wholesaleOrder', true)}
-                          className="w-4 h-4 accent-[#4F46E5] cursor-pointer"
-                        />
-                        <span>{tr('চালু (On)', 'On')}</span>
-                      </label>
-
-                      <label
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
-                          !isWholesaleOrderPageVisible
-                            ? 'bg-rose-50 border-rose-400 text-rose-700'
-                            : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-100'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="page-visibility-wholesale-order"
-                          value="off"
-                          disabled={savingPageVisibility}
-                          checked={!isWholesaleOrderPageVisible}
-                          onChange={() => handleTogglePageVisibility('wholesaleOrder', false)}
-                          className="w-4 h-4 accent-rose-600 cursor-pointer"
-                        />
-                        <span>{tr('বন্ধ (Off)', 'Off')}</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Sidebar Menu Drag & Drop Order Section */}
-              <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-7 space-y-4">
-                <div className="border-b border-zinc-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
-                      {tr('সাইডবার মেনু অর্ডার (Drag & Drop)', 'Sidebar Menu Order (Drag & Drop)')}
-                    </h2>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      {tr(
-                        'মাউস দিয়ে টেনে (Drag & Drop) অথবা ↑ / ↓ বাটনে ক্লিক করে মেনু বাটনগুলো ওপর-নিচ করুন। পরিবর্তন সাথে সাথেই সেভ হয়ে যাবে।',
-                        'Drag and drop items or use the ↑ / ↓ buttons to reorder sidebar navigation. Changes save automatically.'
-                      )}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={savingSidebarOrder}
-                    onClick={() =>
-                      persistSidebarMenuOrder(
-                        [...DEFAULT_SIDEBAR_MENU_ORDER],
-                        tr('মেনু অর্ডার ডিফল্ট অবস্থায় ফিরিয়ে আনা হয়েছে।', 'Sidebar order reset to default.')
-                      )
-                    }
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer transition-colors shrink-0 disabled:opacity-50"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{tr('ডিফল্ট অর্ডার', 'Reset Default')}</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {draftSidebarOrder.map((itemId, idx) => {
-                    const metaMap: Record<
-                      SidebarMenuItemId,
-                      { label: string; meta: string; icon: React.ReactNode }
-                    > = {
-                      dashboard: {
-                        label: tr('ড্যাশবোর্ড', 'Dashboard'),
-                        meta: tr('মেইন পেজ', 'Main Page'),
-                        icon: <Home className="w-4 h-4" />,
-                      },
-                      'event-calendar': {
-                        label: tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar'),
-                        meta: tr('প্ল্যান ও নোটস', 'Plans & Notes'),
-                        icon: <Calendar className="w-4 h-4" />,
-                      },
-                      'add-product': {
-                        label: tr('পণ্য যোগ করুন', 'Add Product'),
-                        meta: tr('পণ্য এন্ট্রি', 'Product Entry'),
-                        icon: <Plus className="w-4 h-4" />,
-                      },
-                      inventory: {
-                        label: tr('ইনভেন্টরি লিস্ট', 'Inventory List'),
-                        meta: tr('স্টক ও প্রাইস', 'Stock & Pricing'),
-                        icon: <Boxes className="w-4 h-4" />,
-                      },
-                      'shop-page': {
-                        label: tr('শপ পেজ (Shop Page)', 'Shop Page'),
-                        meta: tr('স্টোরফ্রন্ট প্রোডাক্ট', 'Storefront Stock'),
-                        icon: <Store className="w-4 h-4" />,
-                      },
-                      'single-sale': {
-                        label: tr('সিঙ্গেল সেল (POS ও লিস্ট)', 'Single Sale (Group)'),
-                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
-                        icon: <ShoppingBag className="w-4 h-4" />,
-                      },
-                      wholesale: {
-                        label: tr('হোলসেল (সেল, অর্ডার ও টেবিল)', 'Wholesale (Group)'),
-                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
-                        icon: <Users className="w-4 h-4" />,
-                      },
-                      'sale-quotation': {
-                        label: tr('সেল কোটেশন (কোটেশন ও লিস্ট)', 'Sale Quotation (Group)'),
-                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
-                        icon: <ClipboardList className="w-4 h-4" />,
-                      },
-                      supplier: {
-                        label: tr('সাপ্লায়ার (ক্রয়, টেবিল ও পণ্য)', 'Suppliers (Group)'),
-                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
-                        icon: <Truck className="w-4 h-4" />,
-                      },
-                      reports: {
-                        label: tr('হিসাব ও রিপোর্ট', 'Reports & Orders (Group)'),
-                        meta: tr('গ্রুপ মেনু', 'Menu Group'),
-                        icon: <BarChart3 className="w-4 h-4" />,
-                      },
-                      staff: {
-                        label: tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management'),
-                        meta: tr('শুধুমাত্র অ্যাডমিন', 'Admin Only'),
-                        icon: <UserPlus className="w-4 h-4" />,
-                      },
-                      expenses: {
-                        label: tr('দোকান খরচ', 'Shop Expenses'),
-                        meta: tr('দৈনিক খরচ', 'Daily Expenses'),
-                        icon: <Wallet className="w-4 h-4" />,
-                      },
-                      invoices: {
-                        label: tr('ইনভয়েস সমূহ', 'Invoices'),
-                        meta: tr('ক্যাশ মেমো', 'Cash Memos'),
-                        icon: <FileSpreadsheet className="w-4 h-4" />,
-                      },
-                      'customize-studio': {
-                        label: 'Customize Studio',
-                        meta: tr('শুধুমাত্র অ্যাডমিন · গ্রুপ', 'Admin Only · Group'),
-                        icon: <Palette className="w-4 h-4" />,
-                      },
-                      ledger: {
-                        label: tr('লেজার বুক', 'General Ledger'),
-                        meta: tr('হিসাবের খাতা', 'Accounting'),
-                        icon: <BookOpen className="w-4 h-4" />,
-                      },
-                      profile: {
-                        label: tr('প্রোফাইল', 'Profile'),
-                        meta: tr('অ্যাকাউন্ট', 'Account'),
-                        icon: <User className="w-4 h-4" />,
-                      },
-                      settings: {
-                        label: tr('সেটিংস', 'Settings'),
-                        meta: tr('শুধুমাত্র অ্যাডমিন', 'Admin Only'),
-                        icon: <Settings className="w-4 h-4" />,
-                      },
-                    };
-                    const meta = metaMap[itemId];
-                    const isDragged = draggedMenuId === itemId;
-                    const isDragOver = dragOverMenuId === itemId && draggedMenuId !== itemId;
-
-                    return (
-                      <div
-                        key={itemId}
-                        draggable={!savingSidebarOrder}
-                        onDragStart={(e) => {
-                          setDraggedMenuId(itemId);
-                          e.dataTransfer.effectAllowed = 'move';
-                          e.dataTransfer.setData('text/plain', itemId);
-                        }}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = 'move';
-                          if (dragOverMenuId !== itemId) {
-                            setDragOverMenuId(itemId);
-                          }
-                        }}
-                        onDragLeave={() => {
-                          if (dragOverMenuId === itemId) {
-                            setDragOverMenuId(null);
-                          }
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          handleDropSidebarMenuItem(itemId);
-                        }}
-                        onDragEnd={() => {
-                          setDraggedMenuId(null);
-                          setDragOverMenuId(null);
-                        }}
-                        className={`flex items-center justify-between gap-3 px-3 sm:px-4 py-2.5 rounded-xl border transition-all select-none ${
-                          isDragged
-                            ? 'opacity-50 bg-[#EEF0FF]/60 border-[#4F46E5]'
-                            : isDragOver
-                              ? 'bg-[#EEF0FF] border-[#4F46E5] ring-2 ring-[#4F46E5]/20'
-                              : 'bg-zinc-50/90 hover:bg-white border-zinc-200'
-                        } cursor-grab active:cursor-grabbing`}
-                      >
-                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                          <span
-                            aria-hidden="true"
-                            className="text-zinc-400 hover:text-[#4F46E5] shrink-0"
-                          >
-                            <GripVertical className="w-4 h-4" />
-                          </span>
-                          <span className="font-mono text-[11px] font-semibold text-zinc-400 w-5 text-center shrink-0">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <span className="w-8 h-8 rounded-lg bg-white border border-zinc-200 text-[#4F46E5] flex items-center justify-center shrink-0">
-                            {meta.icon}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-xs sm:text-sm font-semibold text-zinc-900 truncate">
-                              {meta.label}
-                            </p>
-                            <p className="text-[11px] text-zinc-500 truncate">{meta.meta}</p>
+                              <input
+                                type="text"
+                                value={cfgLogoUrl.startsWith('data:') ? '' : cfgLogoUrl}
+                                onChange={(e) => setCfgLogoUrl(e.target.value)}
+                                placeholder={
+                                  cfgLogoUrl.startsWith('data:')
+                                    ? tr(
+                                        'আপলোডকৃত লোগো ব্যবহৃত হচ্ছে (নতুন URL দিলে বদলাবে)',
+                                        'Uploaded logo active (or paste URL)'
+                                      )
+                                    : 'https://example.com/logo.png'
+                                }
+                                className="w-full px-3.5 py-2 text-xs text-white placeholder:text-indigo-200/45 bg-white/[0.08] border border-white/15 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                              />
+                            </div>
                           </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Shop Information Form Card */}
+                    <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
+                      <div
+                        className={`flex items-start justify-between gap-3 ${
+                          settingsCollapsed.shopInfo ? '' : 'border-b border-zinc-100 pb-3'
+                        }`}
+                      >
+                        <div
+                          onClick={() => toggleSettingsSection('shopInfo')}
+                          className="min-w-0 flex-1 cursor-pointer"
+                        >
+                          <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
+                            {tr('দোকানের মূল তথ্য (Shop Information Form)', 'Shop Information Form')}
+                          </h2>
+                          <p className="text-xs text-zinc-500 mt-0.5">
+                            {tr(
+                              'দোকানের নাম, প্রোপ্রাইটর, যোগাযোগের তথ্য ও মেমো ফুটার পরিবর্তন করুন।',
+                              'Update shop name, proprietor, contact info, address, and memo footer.'
+                            )}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleSettingsSection('shopInfo')}
+                          aria-expanded={!settingsCollapsed.shopInfo}
+                          title={
+                            settingsCollapsed.shopInfo
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          aria-label={
+                            settingsCollapsed.shopInfo
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          className="w-8 h-8 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform duration-200 ${
+                              settingsCollapsed.shopInfo ? '' : 'rotate-180'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {!settingsCollapsed.shopInfo && (
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                                {tr('দোকানের নাম (Shop Name) *', 'Shop Name *')}
+                              </label>
+                              <div className="relative">
+                                <Store className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  required
+                                  value={cfgShopName}
+                                  onChange={(e) => setCfgShopName(e.target.value)}
+                                  placeholder={tr('যেমন: LM SHOES', 'e.g. LM SHOES')}
+                                  className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                                {tr('প্রোপ্রাইটরের নাম (Proprietor Name)', 'Proprietor Name')}
+                              </label>
+                              <div className="relative">
+                                <User className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={cfgProprietorName}
+                                  onChange={(e) => setCfgProprietorName(e.target.value)}
+                                  placeholder={tr('মালিক / প্রোপ্রাইটরের নাম', 'Owner / Proprietor Name')}
+                                  className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                                {tr('ট্যাগলাইন / ব্যবসার ধরন', 'Business Tagline')}
+                              </label>
+                              <div className="relative">
+                                <Tag className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={cfgTagline}
+                                  onChange={(e) => setCfgTagline(e.target.value)}
+                                  placeholder="Footwear & Wholesale Distribution"
+                                  className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                                {tr('মোবাইল / হটলাইন নম্বর', 'Phone Number')}
+                              </label>
+                              <div className="relative">
+                                <Phone className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={cfgPhone}
+                                  onChange={(e) => setCfgPhone(e.target.value)}
+                                  placeholder="+880 1700-000000"
+                                  className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                                {tr('ইমেইল ঠিকানা', 'Email Address')}
+                              </label>
+                              <div className="relative">
+                                <Mail className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="email"
+                                  value={cfgEmail}
+                                  onChange={(e) => setCfgEmail(e.target.value)}
+                                  placeholder="billing@yourshop.com"
+                                  className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                                {tr('ওয়েবসাইট / ফেসবুক পেজ', 'Website / Page URL')}
+                              </label>
+                              <div className="relative">
+                                <Globe className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={cfgWebsite}
+                                  onChange={(e) => setCfgWebsite(e.target.value)}
+                                  placeholder="https://yourshop.com"
+                                  className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                              {tr('দোকানের সম্পূর্ণ ঠিকানা (Address)', 'Shop Address')}
+                            </label>
+                            <div className="relative">
+                              <MapPin className="w-4 h-4 text-zinc-400 absolute left-3 top-3 pointer-events-none" />
+                              <input
+                                type="text"
+                                value={cfgAddress}
+                                onChange={(e) => setCfgAddress(e.target.value)}
+                                placeholder={tr('দোকান নং, মার্কেট, এলাকা, শহর...', 'Shop no, Market, Area, City...')}
+                                className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                              {tr('ক্যাশ মেমো / ইনভয়েস ফুটার নোট', 'Cash Memo / Invoice Footer Note')}
+                            </label>
+                            <div className="relative">
+                              <FileText className="w-4 h-4 text-zinc-400 absolute left-3 top-3 pointer-events-none" />
+                              <input
+                                type="text"
+                                value={cfgMemoFooterNote}
+                                onChange={(e) => setCfgMemoFooterNote(e.target.value)}
+                                placeholder="Thank you for your business."
+                                className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-zinc-50/70 focus:bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4F46E5] transition-colors"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="pt-1 flex flex-wrap items-center justify-end gap-3">
+                            <button
+                              type="submit"
+                              disabled={cfgSaving}
+                              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-60 rounded-xl cursor-pointer transition-colors shadow-xs"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>
+                                {cfgSaving
+                                  ? tr('সেভ হচ্ছে...', 'Saving...')
+                                  : tr('সেটিংস আপডেট করুন', 'Save Shop Settings')}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </form>
+
+                  {/* 3 & 4. Bottom Two-Card Sub-Grid: Pages + Sidebar Menu Order */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+                    {/* 3. Pages Visibility Settings Card */}
+                    <div className="lg:col-span-5 bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+                      <div
+                        className={`flex items-start justify-between gap-2.5 ${
+                          settingsCollapsed.pages ? '' : 'border-b border-zinc-100 pb-3'
+                        }`}
+                      >
+                        <div
+                          onClick={() => toggleSettingsSection('pages')}
+                          className="min-w-0 flex-1 cursor-pointer"
+                        >
+                          <h2 className="font-display text-base font-bold text-zinc-900">
+                            {tr('Pages (পেজসমূহ)', 'Pages')}
+                          </h2>
+                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                            {tr(
+                              'পেজ অন/অফ করুন — প্যানেল ও সাইট কন্ট্রোল',
+                              'Toggle pages visible or hidden across the panel.'
+                            )}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleSettingsSection('pages')}
+                          aria-expanded={!settingsCollapsed.pages}
+                          title={
+                            settingsCollapsed.pages
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          aria-label={
+                            settingsCollapsed.pages
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          className="w-8 h-8 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform duration-200 ${
+                              settingsCollapsed.pages ? '' : 'rotate-180'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {!settingsCollapsed.pages && (
+                        <div className="space-y-2.5">
+                          {[
+                            {
+                              key: 'addProduct' as const,
+                              title: tr('Add Product (পণ্য যোগ করুন)', 'Add Product'),
+                              desc: isAddProductPageVisible
+                                ? tr('মেনুতে চালু আছে', 'Visible in admin menu')
+                                : tr('মেনু থেকে হাইড করা আছে', 'Hidden from admin menu'),
+                              enabled: isAddProductPageVisible,
+                            },
+                            {
+                              key: 'wholesalePortal' as const,
+                              title: tr('Wholesale (ওয়েবসাইট হোলসেল)', 'Website Wholesale'),
+                              desc: isWholesalePortalPageVisible
+                                ? tr('ওয়েবসাইটে চালু আছে', 'Live on storefront')
+                                : tr('ওয়েবসাইটে বন্ধ রাখা হয়েছে', 'Disabled on storefront'),
+                              enabled: isWholesalePortalPageVisible,
+                            },
+                            {
+                              key: 'wholesaleOrder' as const,
+                              title: tr('Wholesale Order Page (হোলসেল অর্ডার)', 'Wholesale Order Page'),
+                              desc: isWholesaleOrderPageVisible
+                                ? tr('অ্যাডমিন মেনুতে চালু আছে', 'Visible in admin menu')
+                                : tr('অ্যাডমিন মেনু থেকে হাইড', 'Hidden from admin menu'),
+                              enabled: isWholesaleOrderPageVisible,
+                            },
+                          ].map((item) => (
+                            <div
+                              key={item.key}
+                              className="flex items-center justify-between gap-2.5 px-3.5 py-3 rounded-xl bg-zinc-50/90 hover:bg-zinc-50 border border-zinc-200/90 transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-semibold text-zinc-900 truncate">
+                                  {item.title}
+                                </p>
+                                <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                                  {item.desc}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <ArrowRight className="w-3.5 h-3.5 text-zinc-400 hidden sm:block" />
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={item.enabled}
+                                  disabled={savingPageVisibility}
+                                  onClick={() => handleTogglePageVisibility(item.key, !item.enabled)}
+                                  className={`inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer transition-all disabled:opacity-50 ${
+                                    item.enabled
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                                      : 'bg-rose-50/90 border-rose-300 text-rose-600 hover:bg-rose-100'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded-full bg-white shadow-xs border transition-transform ${
+                                      item.enabled
+                                        ? 'border-emerald-400'
+                                        : 'border-rose-300'
+                                    }`}
+                                  />
+                                  <span>
+                                    {item.enabled ? tr('চালু', 'ON') : tr('বন্ধ', 'OFF')}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 4. Sidebar Menu Drag & Drop Order Card */}
+                    <div className="lg:col-span-7 bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+                      <div
+                        className={`flex items-start justify-between gap-2.5 ${
+                          settingsCollapsed.sidebarOrder ? '' : 'border-b border-zinc-100 pb-3'
+                        }`}
+                      >
+                        <div
+                          onClick={() => toggleSettingsSection('sidebarOrder')}
+                          className="min-w-0 flex-1 cursor-pointer"
+                        >
+                          <h2 className="font-display text-base font-bold text-zinc-900">
+                            {tr('সাইডবার মেনু অর্ডার (Drag & Drop)', 'Sidebar Menu Order (Drag & Drop)')}
+                          </h2>
+                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                            {tr(
+                              'টেনে (Drag & Drop) বা ↑ / ↓ দিয়ে মেনুর সিরিয়াল ঠিক করুন।',
+                              'Drag & drop or use ↑ / ↓ arrows to reorder sidebar items.'
+                            )}
+                          </p>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {!settingsCollapsed.sidebarOrder && (
+                            <button
+                              type="button"
+                              disabled={savingSidebarOrder}
+                              onClick={() =>
+                                persistSidebarMenuOrder(
+                                  [...DEFAULT_SIDEBAR_MENU_ORDER],
+                                  tr(
+                                    'মেনু অর্ডার ডিফল্ট অবস্থায় ফিরিয়ে আনা হয়েছে।',
+                                    'Sidebar order reset to default.'
+                                  )
+                                )
+                              }
+                              title={tr('ডিফল্ট অর্ডার ফিরিয়ে আনুন', 'Reset Default Order')}
+                              aria-label={tr('ডিফল্ট অর্ডার ফিরিয়ে আনুন', 'Reset Default Order')}
+                              className="h-8 px-2.5 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-600 hover:text-zinc-900 inline-flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">{tr('ডিফল্ট', 'Reset')}</span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            disabled={idx === 0 || savingSidebarOrder}
-                            onClick={() => handleMoveSidebarMenuStep(idx, -1)}
-                            title={tr('ওপরে তুলুন', 'Move Up')}
-                            aria-label={tr('ওপরে তুলুন', 'Move Up')}
-                            className="w-8 h-8 rounded-lg border border-zinc-200 bg-white hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                            onClick={() => toggleSettingsSection('sidebarOrder')}
+                            aria-expanded={!settingsCollapsed.sidebarOrder}
+                            title={
+                              settingsCollapsed.sidebarOrder
+                                ? tr('সেকশন খুলুন', 'Expand section')
+                                : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                            }
+                            aria-label={
+                              settingsCollapsed.sidebarOrder
+                                ? tr('সেকশন খুলুন', 'Expand section')
+                                : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                            }
+                            className="w-8 h-8 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                           >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === draftSidebarOrder.length - 1 || savingSidebarOrder}
-                            onClick={() => handleMoveSidebarMenuStep(idx, 1)}
-                            title={tr('নিচে নামান', 'Move Down')}
-                            aria-label={tr('নিচে নামান', 'Move Down')}
-                            className="w-8 h-8 rounded-lg border border-zinc-200 bg-white hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
+                            <ChevronDown
+                              className={`w-4 h-4 transition-transform duration-200 ${
+                                settingsCollapsed.sidebarOrder ? '' : 'rotate-180'
+                              }`}
+                            />
                           </button>
                         </div>
                       </div>
-                    );
-                  })}
+
+                      {!settingsCollapsed.sidebarOrder && (
+                        <div className="space-y-1.5 max-h-[370px] overflow-y-auto pr-1">
+                          {draftSidebarOrder.map((itemId, idx) => {
+                            const metaMap: Record<
+                              SidebarMenuItemId,
+                              { label: string; meta: string; icon: React.ReactNode }
+                            > = {
+                              dashboard: {
+                                label: tr('ড্যাশবোর্ড', 'Dashboard'),
+                                meta: tr('মেইন পেজ', 'Main Page'),
+                                icon: <Home className="w-3.5 h-3.5" />,
+                              },
+                              'event-calendar': {
+                                label: tr('ইভেন্ট ক্যালেন্ডার', 'Event Calendar'),
+                                meta: tr('প্ল্যান ও নোটস', 'Plans & Notes'),
+                                icon: <Calendar className="w-3.5 h-3.5" />,
+                              },
+                              'add-product': {
+                                label: tr('পণ্য যোগ করুন', 'Add Product'),
+                                meta: tr('পণ্য এন্ট্রি', 'Product Entry'),
+                                icon: <Plus className="w-3.5 h-3.5" />,
+                              },
+                              inventory: {
+                                label: tr('ইনভেন্টরি লিস্ট', 'Inventory List'),
+                                meta: tr('স্টক ও প্রাইস', 'Stock & Pricing'),
+                                icon: <Boxes className="w-3.5 h-3.5" />,
+                              },
+                              'shop-page': {
+                                label: tr('শপ পেজ (Shop Page)', 'Shop Page'),
+                                meta: tr('স্টোরফ্রন্ট প্রোডাক্ট', 'Storefront Stock'),
+                                icon: <Store className="w-3.5 h-3.5" />,
+                              },
+                              'single-sale': {
+                                label: tr('সিঙ্গেল সেল (POS ও লিস্ট)', 'Single Sale (Group)'),
+                                meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                                icon: <ShoppingBag className="w-3.5 h-3.5" />,
+                              },
+                              wholesale: {
+                                label: tr('হোলসেল (সেল, অর্ডার ও টেবিল)', 'Wholesale (Group)'),
+                                meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                                icon: <Users className="w-3.5 h-3.5" />,
+                              },
+                              'sale-quotation': {
+                                label: tr('সেল কোটেশন (কোটেশন ও লিস্ট)', 'Sale Quotation (Group)'),
+                                meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                                icon: <ClipboardList className="w-3.5 h-3.5" />,
+                              },
+                              supplier: {
+                                label: tr('সাপ্লায়ার (ক্রয়, টেবিল ও পণ্য)', 'Suppliers (Group)'),
+                                meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                                icon: <Truck className="w-3.5 h-3.5" />,
+                              },
+                              reports: {
+                                label: tr('হিসাব ও রিপোর্ট', 'Reports & Orders (Group)'),
+                                meta: tr('গ্রুপ মেনু', 'Menu Group'),
+                                icon: <BarChart3 className="w-3.5 h-3.5" />,
+                              },
+                              staff: {
+                                label: tr('স্টাফ ম্যানেজমেন্ট', 'Staff Management'),
+                                meta: tr('শুধুমাত্র অ্যাডমিন', 'Admin Only'),
+                                icon: <UserPlus className="w-3.5 h-3.5" />,
+                              },
+                              expenses: {
+                                label: tr('দোকান খরচ', 'Shop Expenses'),
+                                meta: tr('দৈনিক খরচ', 'Daily Expenses'),
+                                icon: <Wallet className="w-3.5 h-3.5" />,
+                              },
+                              invoices: {
+                                label: tr('ইনভয়েস সমূহ', 'Invoices'),
+                                meta: tr('ক্যাশ মেমো', 'Cash Memos'),
+                                icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+                              },
+                              'customize-studio': {
+                                label: 'Customize Studio',
+                                meta: tr('শুধুমাত্র অ্যাডমিন · গ্রুপ', 'Admin Only · Group'),
+                                icon: <Palette className="w-3.5 h-3.5" />,
+                              },
+                              ledger: {
+                                label: tr('লেজার বুক', 'General Ledger'),
+                                meta: tr('হিসাবের খাতা', 'Accounting'),
+                                icon: <BookOpen className="w-3.5 h-3.5" />,
+                              },
+                              profile: {
+                                label: tr('প্রোফাইল', 'Profile'),
+                                meta: tr('অ্যাকাউন্ট', 'Account'),
+                                icon: <User className="w-3.5 h-3.5" />,
+                              },
+                              settings: {
+                                label: tr('সেটিংস', 'Settings'),
+                                meta: tr('শুধুমাত্র অ্যাডমিন', 'Admin Only'),
+                                icon: <Settings className="w-3.5 h-3.5" />,
+                              },
+                            };
+                            const meta = metaMap[itemId];
+                            const isDragged = draggedMenuId === itemId;
+                            const isDragOver =
+                              dragOverMenuId === itemId && draggedMenuId !== itemId;
+
+                            return (
+                              <div
+                                key={itemId}
+                                draggable={!savingSidebarOrder}
+                                onDragStart={(e) => {
+                                  setDraggedMenuId(itemId);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', itemId);
+                                }}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dragOverMenuId !== itemId) {
+                                    setDragOverMenuId(itemId);
+                                  }
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverMenuId === itemId) {
+                                    setDragOverMenuId(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  handleDropSidebarMenuItem(itemId);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedMenuId(null);
+                                  setDragOverMenuId(null);
+                                }}
+                                className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border transition-all select-none ${
+                                  isDragged
+                                    ? 'opacity-50 bg-[#EEF0FF]/60 border-[#4F46E5]'
+                                    : isDragOver
+                                      ? 'bg-[#EEF0FF] border-[#4F46E5] ring-2 ring-[#4F46E5]/20'
+                                      : 'bg-zinc-50/90 hover:bg-white border-zinc-200/90'
+                                } cursor-grab active:cursor-grabbing`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    aria-hidden="true"
+                                    className="text-zinc-400 hover:text-[#4F46E5] shrink-0"
+                                  >
+                                    <GripVertical className="w-3.5 h-3.5" />
+                                  </span>
+                                  <span className="font-mono text-[10px] font-bold bg-[#4F46E5] text-white px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <span className="w-7 h-7 rounded-lg bg-white border border-zinc-200 text-[#4F46E5] flex items-center justify-center shrink-0">
+                                    {meta.icon}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-zinc-900 truncate">
+                                      {meta.label}
+                                    </p>
+                                    <p className="text-[10px] text-zinc-500 truncate">{meta.meta}</p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0 || savingSidebarOrder}
+                                    onClick={() => handleMoveSidebarMenuStep(idx, -1)}
+                                    title={tr('ওপরে তুলুন', 'Move Up')}
+                                    aria-label={tr('ওপরে তুলুন', 'Move Up')}
+                                    className="w-7 h-7 rounded-lg border border-zinc-200 bg-white hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    <ArrowUp className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      idx === draftSidebarOrder.length - 1 || savingSidebarOrder
+                                    }
+                                    onClick={() => handleMoveSidebarMenuStep(idx, 1)}
+                                    title={tr('নিচে নামান', 'Move Down')}
+                                    aria-label={tr('নিচে নামান', 'Move Down')}
+                                    className="w-7 h-7 rounded-lg border border-zinc-200 bg-white hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 disabled:opacity-35 flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    <ArrowDown className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* RIGHT COLUMN: Sticky Live Memo & Header Preview */}
+                <div className="xl:col-span-4 xl:sticky xl:top-6">
+                  <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        onClick={() => toggleSettingsSection('livePreview')}
+                        className="min-w-0 flex-1 cursor-pointer"
+                      >
+                        <h2 className="font-display text-base font-bold text-zinc-900 truncate">
+                          {tr('লাইভ প্রিভিউ (মেমো ও হেডার)', 'Live Branding Preview')}
+                        </h2>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-wide px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span>LIVE SYNC</span>
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleSettingsSection('livePreview')}
+                          aria-expanded={!settingsCollapsed.livePreview}
+                          title={
+                            settingsCollapsed.livePreview
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          aria-label={
+                            settingsCollapsed.livePreview
+                              ? tr('সেকশন খুলুন', 'Expand section')
+                              : tr('সেকশন ভাঁজ করুন', 'Fold section')
+                          }
+                          className="w-8 h-8 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-[#EEF0FF] hover:border-[#4F46E5]/30 hover:text-[#4F46E5] text-zinc-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform duration-200 ${
+                              settingsCollapsed.livePreview ? '' : 'rotate-180'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {!settingsCollapsed.livePreview && (
+                      <div className="rounded-2xl bg-gradient-to-b from-[#3A4252] via-[#313846] to-[#262C38] p-4 sm:p-6 pt-7 flex flex-col items-center justify-center shadow-inner">
+                        {/* Metallic Clipboard Clip */}
+                        <div className="relative z-10 flex flex-col items-center -mb-2.5">
+                          <div className="w-5 h-3.5 rounded-t-full border-2 border-zinc-300 bg-zinc-400/30 flex items-center justify-center">
+                            <span className="w-1.5 h-1.5 rounded-full bg-zinc-200" />
+                          </div>
+                          <div className="w-16 h-3 rounded-md bg-gradient-to-b from-zinc-200 via-zinc-300 to-zinc-400 shadow-md border border-zinc-400/60" />
+                        </div>
+
+                        {/* Thermal / Cash Memo Paper Preview */}
+                        <div className="w-full max-w-[310px] bg-white text-zinc-900 rounded-t-sm shadow-2xl px-5 pt-6 pb-5 relative">
+                          <div className="text-center space-y-1 border-b border-dashed border-zinc-200 pb-3.5">
+                            {cfgLogoUrl && (
+                              <img
+                                src={cfgLogoUrl}
+                                alt={cfgShopName || 'Shop'}
+                                className="w-12 h-12 mx-auto rounded-lg object-contain border border-zinc-100 bg-white mb-1.5"
+                              />
+                            )}
+                            <h3 className="font-display text-lg font-extrabold tracking-tight text-zinc-950 uppercase break-words">
+                              {cfgShopName || 'LM SHOES'}
+                            </h3>
+                            {cfgTagline && (
+                              <p className="text-[11px] font-medium text-zinc-500">
+                                {cfgTagline}
+                              </p>
+                            )}
+                            {cfgProprietorName && (
+                              <p className="text-[11px] font-semibold text-zinc-700">
+                                {tr('প্রোপ্রাইটর:', 'Prop:')} {cfgProprietorName}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="py-3 text-center space-y-0.5 text-[11px] text-zinc-600 border-b border-dashed border-zinc-200">
+                            {cfgAddress && <p className="leading-snug">{cfgAddress}</p>}
+                            {cfgPhone && <p className="font-mono text-[11px]">{cfgPhone}</p>}
+                            {cfgEmail && <p className="truncate">{cfgEmail}</p>}
+                            {cfgWebsite && (
+                              <p className="text-[#4F46E5] truncate text-[10px]">{cfgWebsite}</p>
+                            )}
+                          </div>
+
+                          {/* Sample Receipt Rows */}
+                          <div className="py-3.5 space-y-2.5 text-[11px]">
+                            <div className="flex items-center justify-between font-semibold text-zinc-800">
+                              <span>{tr('সাব-টোটাল', 'Sub-total')}</span>
+                              <span className="h-2 w-12 rounded-full bg-zinc-200" />
+                            </div>
+                            <div className="flex items-center justify-between font-semibold text-zinc-700 pb-2 border-b border-zinc-100">
+                              <span>{tr('বকেয়া / ডিউ', 'Sub-total due')}</span>
+                              <span className="h-2 w-10 rounded-full bg-zinc-200" />
+                            </div>
+
+                            <div className="space-y-2 py-1">
+                              {[
+                                { w1: 'w-20', w2: 'w-8' },
+                                { w1: 'w-24', w2: 'w-10' },
+                                { w1: 'w-16', w2: 'w-9' },
+                              ].map((row, i) => (
+                                <div key={i} className="flex items-center justify-between gap-2">
+                                  <span className={`h-2 ${row.w1} rounded-full bg-zinc-200/80`} />
+                                  <span className="h-2 w-5 rounded-full bg-zinc-200/70" />
+                                  <span className={`h-2 ${row.w2} rounded-full bg-zinc-200/90`} />
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="pt-2 border-t border-dashed border-zinc-200 space-y-1.5">
+                              <div className="flex items-center justify-between text-zinc-700 font-semibold">
+                                <span>{tr('মোট', 'Subtotal')}</span>
+                                <span className="h-2 w-12 rounded-full bg-zinc-200" />
+                              </div>
+                              <div className="flex items-center justify-between text-zinc-900 font-bold">
+                                <span>{tr('সর্বমোট বিল', 'Total')}</span>
+                                <span className="h-2.5 w-14 rounded-full bg-zinc-300" />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Crisp Barcode Strip */}
+                          <div className="pt-2 pb-1 flex flex-col items-center gap-2 border-t border-dashed border-zinc-200">
+                            <div
+                              aria-hidden="true"
+                              className="h-8 w-44 flex items-stretch justify-between px-1 pt-2 opacity-85"
+                            >
+                              {[
+                                2, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 3, 1, 2, 1, 1, 3, 2, 1, 2, 1, 3,
+                                1, 2, 1, 2, 3, 1, 2,
+                              ].map((w, bi) => (
+                                <span
+                                  key={bi}
+                                  style={{ width: `${w}px` }}
+                                  className="bg-zinc-900 rounded-[0.5px]"
+                                />
+                              ))}
+                            </div>
+                            <p className="text-[10px] text-center text-zinc-500 leading-relaxed px-2">
+                              {cfgMemoFooterNote ||
+                                tr(
+                                  'আমাদের সাথে কেনাকাটার জন্য ধন্যবাদ।',
+                                  'This is a computer-generated official memo. Thank you for your business.'
+                                )}
+                            </p>
+                          </div>
+
+                          {/* Serrated Receipt Bottom Edge */}
+                          <div
+                            aria-hidden="true"
+                            className="absolute left-0 right-0 -bottom-2 h-2 overflow-hidden flex"
+                          >
+                            {Array.from({ length: 24 }).map((_, ti) => (
+                              <span
+                                key={ti}
+                                className="flex-1 h-2 bg-white"
+                                style={{
+                                  clipPath: 'polygon(0 0, 50% 100%, 100% 0)',
+                                }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

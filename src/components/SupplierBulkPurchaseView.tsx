@@ -824,15 +824,17 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 text-xs">
-                    <span className="text-zinc-500">
-                      {tr('ছবি:', 'Photo:')}{' '}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="min-w-0">
+                      <label className="block text-[11px] text-zinc-600 mb-1">
+                        {tr('ছবি', 'Photo')}
+                      </label>
                       <select
                         value={row.imageUrl}
                         onChange={(e) =>
                           updateRow(row.rowId, { imageUrl: e.target.value })
                         }
-                        className="ml-1 px-2 py-1 text-xs border border-zinc-200 rounded-lg bg-white"
+                        className="w-full min-h-[42px] px-2.5 text-xs border border-zinc-200 rounded-xl bg-white"
                       >
                         {studioImagePresets.map((img) => (
                           <option key={img.url} value={img.url}>
@@ -840,10 +842,15 @@ export const SupplierBulkPurchaseView: React.FC<SupplierBulkPurchaseViewProps> =
                           </option>
                         ))}
                       </select>
-                    </span>
-                    <span className="font-mono font-bold text-zinc-900 tabular-nums">
-                      {tr('মোট:', 'Total:')} {formatBDT(lineTotal)}
-                    </span>
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-[11px] text-zinc-600 mb-1">
+                        {tr('মোট (৳)', 'Total (৳)')}
+                      </label>
+                      <div className="w-full min-h-[42px] px-3 flex items-center font-mono text-sm font-bold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded-xl tabular-nums truncate">
+                        {formatBDT(lineTotal)}
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
